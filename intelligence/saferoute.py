@@ -32,6 +32,8 @@ CORRIDOR_HUBS: Dict[str, Tuple[float, float]] = {
     "Mandya (SH-17)": (12.5218, 76.8951),
     "Hassan (NH-48)": (12.8352, 75.7724),
     "Sakleshpur (NH-75)": (12.9442, 75.7866),
+    "Chengalpattu (SH-49 ECR)": (12.6208, 80.1945),
+    "Raigad / Poladpur (NH-66)": (17.9125, 73.4712),
 }
 
 # Directed/undirected corridor links mapping to monitored segments where applicable
@@ -50,6 +52,10 @@ CORRIDOR_EDGES: List[Dict[str, Any]] = [
     {"u": "Hassan (NH-48)", "v": "Sakleshpur (NH-75)", "segment_id": "RG-NH75-007", "speed_kmh": 50},
     {"u": "Mandya (SH-17)", "v": "Sakleshpur (NH-75)", "segment_id": "RG-NH75-007", "speed_kmh": 55},
     {"u": "Tumakuru (SH-03)", "v": "Sakleshpur (NH-75)", "segment_id": "RG-NH48-001", "speed_kmh": 58},
+    {"u": "Kolar (MDR-14)", "v": "Chengalpattu (SH-49 ECR)", "segment_id": "RG-TN49-011", "speed_kmh": 68},
+    {"u": "Bengaluru (City Hub)", "v": "Chengalpattu (SH-49 ECR)", "segment_id": "RG-TN49-011", "speed_kmh": 70},
+    {"u": "Tumakuru (SH-03)", "v": "Raigad / Poladpur (NH-66)", "segment_id": "RG-MH66-009", "speed_kmh": 60},
+    {"u": "Sakleshpur (NH-75)", "v": "Raigad / Poladpur (NH-66)", "segment_id": "RG-MH66-009", "speed_kmh": 55},
 ]
 
 TRAVEL_MODE_MODIFIERS: Dict[str, Dict[str, float]] = {

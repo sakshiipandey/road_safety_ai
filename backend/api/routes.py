@@ -15,6 +15,9 @@ from backend.authentication.auth import (
     require_roles,
 )
 from backend.schemas.models import (
+    ComplaintRegisterRequest,
+    ComplaintStatusUpdateRequest,
+    CopilotMultilingualQueryRequest,
     CopilotQueryRequest,
     HazardReportCreateRequest,
     HazardVerifyRequest,
@@ -26,8 +29,11 @@ from backend.schemas.models import (
     SafeRouteRequest,
     SeverityPredictionRequest,
     SpeedAdvisoryRequest,
+    TranslateRequest,
+    TTSRequest,
     UserLoginRequest,
     UserRegisterRequest,
+    UserRoleUpdateRequest,
 )
 from backend.services import road_service
 from backend.services.rate_limiter import enforce_rate_limit
@@ -35,6 +41,9 @@ from computer_vision.inference import inspect_road_image, inspect_road_video
 from computer_vision.preprocessing import ImageValidationError, validate_and_sanitize_image
 from computer_vision.video_processor import VideoValidationError
 from integrations.open_meteo import fetch_weather_for_location
+from integrations.sarvam_ai import BULBUL_SPEAKERS, SarvamClient
+from intelligence.complaint_workflow import VoiceToActionComplaintEngine
+from intelligence.multilingual import SUPPORTED_LANGUAGES, MultilingualService
 from ml.explainability.explainer import RiskExplainer
 from ml.inference.predictor import MLRiskPredictor
 from ml.inference.severity_predictor import SeverityPredictor
@@ -76,11 +85,20 @@ def read_me(current_user: dict = Depends(get_current_user)):
 
 @router.get("/segments", tags=["Geospatial Digital Twin"])
 def get_segments(
+    state: Optional[str] = Query(None),
+    district: Optional[str] = Query(None),
+    city: Optional[str] = Query(None),
     region: Optional[str] = Query(None),
     road_category: Optional[str] = Query(None),
     risk_tier: Optional[str] = Query(None),
 ):
     segments = road_service.list_road_segments_enriched()
+    if state and state != "All":
+        segments = [s for s in segments if s.get("state") == state]
+    if district and district != "All":
+        segments = [s for s in segments if s.get("district") == district]
+    if city and city != "All":
+        segments = [s for s in segments if s.get("city") == city]
     if region and region != "All":
         segments = [s for s in segments if s.get("region") == region]
     if road_category and road_category != "All":
@@ -170,8 +188,199 @@ def saferoute(payload: SafeRouteRequest):
 
 
 @router.post("/copilot/query", tags=["AI Safety Copilot"])
-def copilot_query(payload: CopilotQueryRequest):
-    return road_service.query_safety_copilot(payload.query)
+def copilot_query(payload: CopilotMultilingualQueryRequest):
+    return road_service.query_safety_copilot(
+        query=payload.query,
+        response_language=payload.response_language,
+        include_voice=payload.include_voice,
+        speaker=payload.speaker,
+    )
+
+
+# ------------------------------------------------------------------
+# Sarvam AI Multilingual & BhashaSetu Endpoints (v3.0)
+# ------------------------------------------------------------------
+@router.get("/multilingual/status", tags=["Sarvam Multilingual AI"])
+def multilingual_status():
+    client = SarvamClient()
+    return {
+        "usage": client.get_usage_stats(),
+        "supported_languages": SUPPORTED_LANGUAGES,
+        "bulbul_speakers": BULBUL_SPEAKERS,
+        "voice_retention_seconds": 0,
+    }
+
+
+@router.post("/multilingual/stt", tags=["Sarvam Multilingual AI"])
+async def speech_to_text(
+    file: UploadFile = File(...),
+    language_code: str = Form("auto"),
+    mode: str = Form("transcribe"),
+):
+    audio_bytes = await file.read()
+    try:
+        svc = MultilingualService()
+        res = svc.transcribe_citizen_audio(
+            audio_bytes=audio_bytes,
+            filename=file.filename or "voice.wav",
+            lang_code=language_code,
+            mode=mode,
+        )
+        res["voice_retained_seconds"] = 0
+        return res
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/multilingual/translate", tags=["Sarvam Multilingual AI"])
+def translate_text(payload: TranslateRequest):
+    client = SarvamClient()
+    return client.translate_text(
+        text=payload.text,
+        source_language_code=payload.source_language_code,
+        target_language_code=payload.target_language_code,
+        colloquial=payload.colloquial,
+    )
+
+
+@router.post("/multilingual/tts", tags=["Sarvam Multilingual AI"])
+def text_to_speech(payload: TTSRequest):
+    try:
+        svc = MultilingualService()
+        return svc.synthesize_voice_response(
+            text=payload.text,
+            lang_code=payload.target_language_code,
+            speaker=payload.speaker,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/multilingual/parse-doc", tags=["Sarvam Multilingual AI"])
+async def parse_inspection_doc(
+    file: UploadFile = File(...),
+    language_code: str = Form("en-IN"),
+    current_user: dict = Depends(require_roles("analyst", "admin")),
+):
+    doc_bytes = await file.read()
+    try:
+        client = SarvamClient()
+        return client.parse_inspection_document(
+            file_bytes=doc_bytes,
+            filename=file.filename or "report.pdf",
+            language_code=language_code,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/complaints/preview", tags=["BhashaSetu Complaints"])
+async def preview_complaint(
+    text: Optional[str] = Form(None),
+    language_code: str = Form("auto"),
+    stt_mode: str = Form("transcribe"),
+    audio_file: Optional[UploadFile] = File(None),
+):
+    audio_bytes = await audio_file.read() if audio_file else None
+    engine = VoiceToActionComplaintEngine()
+    try:
+        return engine.preview_complaint(
+            text=text,
+            audio_bytes=audio_bytes,
+            audio_filename=audio_file.filename if audio_file else "voice.wav",
+            language_code=language_code,
+            stt_mode=stt_mode,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/complaints", status_code=status.HTTP_201_CREATED, tags=["BhashaSetu Complaints"])
+def create_complaint(
+    payload: ComplaintRegisterRequest,
+    current_user: Optional[dict] = Depends(get_optional_user),
+):
+    engine = VoiceToActionComplaintEngine()
+    try:
+        return engine.register_complaint(
+            original_text=payload.original_text,
+            language_code=payload.language_code,
+            category_override=payload.category_override,
+            severity_override=payload.severity_override,
+            segment_id=payload.segment_id,
+            state=payload.state,
+            district=payload.district,
+            city=payload.city,
+            latitude=payload.latitude,
+            longitude=payload.longitude,
+            location_consent=payload.location_consent,
+            speaker=payload.speaker,
+            user_id=current_user["id"] if current_user else None,
+            generate_voice_confirmation=payload.generate_voice_confirmation,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/complaints", tags=["BhashaSetu Complaints"])
+def list_complaints_endpoint(
+    state: Optional[str] = Query(None),
+    district: Optional[str] = Query(None),
+    category: Optional[str] = Query(None),
+    status_filter: Optional[str] = Query(None),
+):
+    items = road_service.list_complaints(
+        state=state,
+        district=district,
+        category=category,
+        status_filter=status_filter,
+    )
+    return {"count": len(items), "complaints": items}
+
+
+@router.get("/complaints/{complaint_code}", tags=["BhashaSetu Complaints"])
+def track_complaint(complaint_code: str):
+    item = road_service.get_complaint_by_code(complaint_code)
+    if not item:
+        raise HTTPException(status_code=404, detail="Complaint code not found.")
+    return item
+
+
+@router.patch("/complaints/{complaint_id}/status", tags=["BhashaSetu Complaints"])
+def update_complaint_status_endpoint(
+    complaint_id: int,
+    payload: ComplaintStatusUpdateRequest,
+    current_user: dict = Depends(require_roles("analyst", "admin")),
+):
+    updated = road_service.update_complaint_status(
+        complaint_id=complaint_id,
+        new_status=payload.status,
+        verifier_user_id=current_user["id"],
+        assigned_to=payload.assigned_to,
+        verification_notes=payload.verification_notes,
+    )
+    if not updated:
+        raise HTTPException(status_code=404, detail="Complaint not found.")
+    return updated
+
+
+@router.get("/users", tags=["User Management"])
+def list_users_endpoint(current_user: dict = Depends(require_roles("admin"))):
+    return {"users": road_service.list_users_safe()}
+
+
+@router.patch("/users/{user_id}", tags=["User Management"])
+def update_user_endpoint(
+    user_id: int,
+    payload: UserRoleUpdateRequest,
+    current_user: dict = Depends(require_roles("admin")),
+):
+    updated = road_service.update_user_role(
+        user_id=user_id, role=payload.role, is_active=payload.is_active
+    )
+    if not updated:
+        raise HTTPException(status_code=404, detail="User not found.")
+    return updated
 
 
 @router.post("/simulate-intervention", tags=["Intelligence Engines"])

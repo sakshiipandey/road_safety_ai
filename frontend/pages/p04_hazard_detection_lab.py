@@ -1,4 +1,4 @@
-"""Page 4: Road Hazard Detection Lab (Image & Video YOLO/ONNX + Honest Triage)."""
+"""Page 4: AI Road Vision (Image/Video Object Detection + Sarvam Vision Document OCR)."""
 
 from __future__ import annotations
 
@@ -14,24 +14,27 @@ from computer_vision.inference import inspect_road_image, inspect_road_video
 from computer_vision.preprocessing import ImageValidationError, validate_and_sanitize_image
 from computer_vision.video_processor import VideoValidationError
 from frontend.components.ui_components import render_disclaimer
+from integrations.sarvam_ai import SarvamClient
 
 
 def render() -> None:
-    st.markdown("## Real-Time Road Hazard Detection Lab (Image & Video)")
+    st.markdown("## AI Road Vision & Inspection Document OCR")
     analyzer = RoadHazardVisionAnalyzer()
     caps = analyzer.get_pipeline_capabilities()
-    st.caption(f"Active CV Backend: `{caps['active_backend']}` | Ultralytics Installed: `{caps['ultralytics_installed']}`")
+    st.caption(f"Road Detection Backend: `{caps['active_backend']}` | Ultralytics Installed: `{caps['ultralytics_installed']}`")
 
-    tab_img, tab_vid = st.tabs(["Image Hazard Inspection", "Video Survey Frame Extraction"])
+    tab_img, tab_vid, tab_doc = st.tabs(
+        ["Road Image Detection", "Dashcam Video Frame Extraction", "Inspection Document OCR (Sarvam Vision)"]
+    )
 
     segments = road_service.list_road_segments_enriched()
     seg_options = ["None"] + [s["segment_id"] for s in segments]
 
     with tab_img:
         uploaded = st.file_uploader(
-            "Upload Road Image (JPG, PNG, WEBP — max 10 MB)",
+            "Upload Road Photo (JPG, PNG, WEBP — EXIF stripped automatically)",
             type=["jpg", "jpeg", "png", "webp"],
-            key="cv_img_upload",
+            key="cv_v3_img",
         )
         if uploaded is not None:
             raw_bytes = uploaded.read()
@@ -42,98 +45,87 @@ def render() -> None:
                 return
 
             if res["is_ai_model"]:
-                st.success(f"**AI Model Active:** {res['analysis_mode']} — {res['model_status_note']}")
+                st.success(f"**YOLO AI Detection:** {res['analysis_mode']}")
             else:
                 st.warning(f"**Honest Fallback Mode:** {res['analysis_mode']} — {res['model_status_note']}")
 
             c1, c2 = st.columns(2)
             with c1:
-                st.markdown("#### Original Image (EXIF Stripped)")
-                st.image(raw_bytes, use_container_width=True)
+                st.image(raw_bytes, caption="Uploaded Road Image (EXIF Stripped)", use_container_width=True)
             with c2:
-                st.markdown(f"#### Bounding Box Detections (Severity: `{res.get('overall_severity', 'Medium')}`)")
-                overlay_bytes = base64.b64decode(res["annotated_image_base64"])
-                st.image(Image.open(io.BytesIO(overlay_bytes)), use_container_width=True)
+                overlay = base64.b64decode(res["annotated_image_base64"])
+                st.image(
+                    Image.open(io.BytesIO(overlay)),
+                    caption=f"Bounding Boxes (Estimated Severity: {res.get('overall_severity', 'Medium')})",
+                    use_container_width=True,
+                )
 
             if res.get("detections"):
-                st.markdown("#### Detected Regions & Severity Classification")
                 st.dataframe(res["detections"], use_container_width=True, hide_index=True)
 
-            cols = st.columns(len(res["triage_scores"]))
-            for col, (cls_name, score) in zip(cols, res["triage_scores"].items()):
-                col.metric(cls_name, f"{int(score * 100)}%")
-
-            st.markdown("### Human Verification & Hazard Report Submission")
-            with st.form("cv_confirm_form_v2"):
+            with st.form("cv_verify_v3"):
                 default_idx = (
                     SUPPORTED_HAZARD_CLASSES.index(res["top_suggested_class"])
                     if res["top_suggested_class"] in SUPPORTED_HAZARD_CLASSES
                     else 0
                 )
-                confirmed_class = st.selectbox("Confirm / Correct Hazard Class", SUPPORTED_HAZARD_CLASSES, index=default_idx)
-                linked_seg = st.selectbox("Link to Road Segment", seg_options)
-                severity = st.selectbox("Severity Classification", ["Low", "Medium", "High"], index=1)
-                notes = st.text_area(
-                    "Inspector Verification Notes",
-                    value=f"Detection review: {res['top_suggested_class']} ({len(res.get('detections', []))} region(s)).",
-                )
-                save_btn = st.form_submit_button("Verify & Save Observation", use_container_width=True)
-
-            if save_btn:
-                _, clean_png = validate_and_sanitize_image(raw_bytes, uploaded.name)
-                seg_id = None if linked_seg == "None" else linked_seg
-                user = st.session_state.get("auth_user")
-                img_id = road_service.save_analyzed_road_image(
-                    filename=uploaded.name,
-                    sanitized_bytes=clean_png,
-                    analysis_result=res,
-                    segment_id=seg_id,
-                    user_id=user["id"] if user else None,
-                    confirmed_class=confirmed_class,
-                )
-                seg_obj = next((s for s in segments if s["segment_id"] == seg_id), None)
-                report = road_service.create_hazard_report(
-                    {
-                        "segment_id": seg_id,
-                        "latitude": seg_obj["latitude"] if seg_obj else 12.9716,
-                        "longitude": seg_obj["longitude"] if seg_obj else 77.5946,
-                        "hazard_type": confirmed_class,
-                        "severity_hint": severity,
-                        "description": notes,
-                        "image_id": img_id,
-                    },
-                    user_id=user["id"] if user else None,
-                )
-                st.success(f"Saved Image #{img_id} and Hazard Report #{report['id']} (`{report['verification_status']}`).")
+                confirmed = st.selectbox("Confirm / Correct Hazard Class", SUPPORTED_HAZARD_CLASSES, index=default_idx)
+                seg_id = st.selectbox("Link to Corridor Segment", seg_options)
+                sev = st.selectbox("Severity", ["Low", "Medium", "High"], index=1)
+                notes = st.text_area("Verification Notes", value=f"Visual inspection: {res['top_suggested_class']}.")
+                if st.form_submit_button("Verify & Save Hazard Observation", use_container_width=True):
+                    _, clean_png = validate_and_sanitize_image(raw_bytes, uploaded.name)
+                    s_id = None if seg_id == "None" else seg_id
+                    user = st.session_state.get("auth_user")
+                    img_id = road_service.save_analyzed_road_image(
+                        uploaded.name, clean_png, res, segment_id=s_id,
+                        user_id=user["id"] if user else None, confirmed_class=confirmed,
+                    )
+                    seg_obj = next((s for s in segments if s["segment_id"] == s_id), None)
+                    rep = road_service.create_hazard_report(
+                        {
+                            "segment_id": s_id,
+                            "latitude": seg_obj["latitude"] if seg_obj else 12.9716,
+                            "longitude": seg_obj["longitude"] if seg_obj else 77.5946,
+                            "hazard_type": confirmed,
+                            "severity_hint": sev,
+                            "description": notes,
+                            "image_id": img_id,
+                        },
+                        user_id=user["id"] if user else None,
+                    )
+                    st.success(f"Saved Image #{img_id} and Hazard Report #{rep['id']} (`{rep['verification_status']}`).")
 
     with tab_vid:
-        vid_file = st.file_uploader(
-            "Upload Dashcam / Road Survey Video (MP4, AVI, MOV, MKV — max 50 MB)",
-            type=["mp4", "avi", "mov", "mkv"],
-            key="cv_vid_upload",
-        )
-        max_frames = st.slider("Frames to Sample", 2, 10, 4, 1)
-        if vid_file is not None:
+        vid = st.file_uploader("Upload Road Survey Video (MP4, AVI, MOV, MKV — max 50 MB)", type=["mp4", "avi", "mov", "mkv"], key="cv_v3_vid")
+        max_fr = st.slider("Sampled Frames", 2, 10, 4, 1)
+        if vid is not None:
             try:
-                vres = inspect_road_video(vid_file.read(), vid_file.name, max_frames=max_frames)
-                st.success(
-                    f"Extracted {vres['sampled_frames_count']} frames (decoder: `{vres['decoder']}`, "
-                    f"overall severity: `{vres['overall_severity']}`)."
-                )
-                st.write("**Detection Summary:**", vres["detection_summary"])
+                vres = inspect_road_video(vid.read(), vid.name, max_frames=max_fr)
+                st.success(f"Sampled {vres['sampled_frames_count']} frames (`{vres['decoder']}`) | Overall Severity: `{vres['overall_severity']}`")
+                st.write("Detection Summary:", vres["detection_summary"])
                 fcols = st.columns(min(3, len(vres["frames"])))
                 for idx, fr in enumerate(vres["frames"]):
                     with fcols[idx % len(fcols)]:
-                        img_b = base64.b64decode(fr["annotated_image_base64"])
-                        st.image(
-                            Image.open(io.BytesIO(img_b)),
-                            caption=f"t={fr['timestamp_sec']}s | {fr['top_suggested_class']} [{fr['overall_severity']}]",
-                            use_container_width=True,
-                        )
+                        st.image(Image.open(io.BytesIO(base64.b64decode(fr["annotated_image_base64"]))), caption=f"t={fr['timestamp_sec']}s | {fr['top_suggested_class']}", use_container_width=True)
             except VideoValidationError as exc:
                 st.warning(str(exc))
 
+    with tab_doc:
+        st.info(
+            "Sarvam Vision (`/doc-ai/v1`) extracts structured Markdown/tables from scanned government inspection PDFs and maintenance reports. "
+            "It is **NOT** used as a substitute for road-image pothole object detection."
+        )
+        doc_file = st.file_uploader("Upload Scanned Inspection Report (PDF, PNG, JPG, DOCX)", type=["pdf", "png", "jpg", "jpeg", "docx"], key="sarvam_doc_up")
+        doc_lang = st.selectbox("Document Language", ["en-IN", "hi-IN", "mr-IN", "ta-IN", "te-IN", "bn-IN", "kn-IN"])
+        if doc_file is not None and st.button("Extract Document via Sarvam Vision", use_container_width=True):
+            res_doc = SarvamClient().parse_inspection_document(doc_file.read(), doc_file.name, language_code=doc_lang)
+            if res_doc.get("available"):
+                st.success(f"Sarvam Vision job created: `{res_doc.get('job_id')}` (state: `{res_doc.get('job_state')}`).")
+                st.json(res_doc["raw_response"])
+            else:
+                st.warning(res_doc.get("message", "Sarvam Vision unavailable without SARVAM_API_KEY."))
+
     render_disclaimer(
-        "Scientific Honesty & Privacy: EXIF/GPS metadata is stripped from uploaded images. Unless custom trained "
-        "YOLO hazard weights (`roadguard_yolo.pt`) are supplied, detections are explicitly flagged as heuristic visual triage requiring human verification."
+        "Scientific Honesty: Heuristic visual inspection is never labelled as deep learning. Custom trained YOLO weights (`roadguard_yolo.pt`) activate true YOLO inference when supplied."
     )

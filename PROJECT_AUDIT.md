@@ -1,52 +1,33 @@
-# ROADGUARD AI — Complete Project Audit (`v1.0` Baseline)
+# ROADGUARD AI — Complete Existing Project Audit (v2.0 Baseline -> v3.0 Upgrade)
 
 **Audit Date:** 2026-12-17  
-**Auditor Role:** Senior AI/ML, Geospatial, Computer Vision & Full-Stack Architecture Review  
-**Scope:** Full audit of `c:\Users\Sunrise Computer\OneDrive\Desktop\hacakthon\ROAD_AI` prior to ROADGUARD AI 2.0 transformation.
+**Scope:** Complete inspection of every Python module, ML pipeline, FastAPI endpoint, SQLite database table, geospatial engine, CV pipeline, and Streamlit frontend page in `c:\Users\Sunrise Computer\OneDrive\Desktop\hacakthon\ROAD_AI`.
 
 ---
 
-## 1. Existing Architecture & Module Inventory
-
-| Layer | Files Audited | Current Purpose | Status |
-| :--- | :--- | :--- | :--- |
-| **Config & Entry** | `config.py`, `app.py`, `run_roadguard.ps1` | Env config, Streamlit 10-page app shell | Working |
-| **Backend API** | `backend/main.py`, `backend/api/routes.py`, `backend/schemas/models.py`, `backend/authentication/auth.py`, `backend/services/road_service.py`, `backend/services/rate_limiter.py` | FastAPI REST service, HS256 JWT, RBAC, sliding-window rate limiter | Working; needs schema migrations, inspection task routes, SafeRoute, Copilot, Severity & Hotspot endpoints |
-| **Database** | `database/connection.py`, `database/models.py`, `database/init_db.py` | 8 SQLite tables (`users`, `road_segments`, `hazard_reports`, `risk_assessments`, `weather_observations`, `road_images`, `intervention_scenarios`, `model_versions`) | Working; lacks versioned DB migrations (`schema_migrations`), `inspection_tasks`, and `accident_records` |
-| **Intelligence** | `intelligence/risk_engine.py`, `intelligence/speed_advisory.py`, `intelligence/intervention_simulator.py`, `intelligence/prioritization.py` | Rule-based + hybrid risk, speed advisory, 6-intervention simulator, 5-factor prioritization | Working; missing SafeRoute AI, Weather-Aware Risk module, Copilot RAG, and 7-intervention cost-range upgrade |
-| **ML & XAI** | `ml/data_ingestion/*`, `ml/feature_engineering/features.py`, `ml/preprocessing/pipeline.py`, `ml/training/train.py`, `ml/evaluation/evaluate.py`, `ml/explainability/explainer.py`, `ml/inference/predictor.py` | Benchmarks LogisticRegression, RandomForest, GradientBoosting, XGBoost on `synthetic_dev_road_segments.csv` (`n=1500`); permutation importance & perturbation attribution | Working; missing LightGBM, PR-AUC, calibration, hyperparameter tuning, geographic/spatial CV, separate Accident Severity model, and Shapley computation when `shap` package is absent |
-| **Computer Vision** | `computer_vision/preprocessing.py`, `computer_vision/detector.py`, `computer_vision/inference.py` | EXIF stripping + deterministic Non-AI Sobel/dark-pit/water-glare visual triage on images | Honest Non-AI triage; lacks YOLO/ONNX object detection pipeline, bounding-box severity classification, and video upload + frame extraction |
-| **Geospatial & Integrations** | `geospatial/*.py`, `integrations/openstreetmap.py`, `integrations/open_meteo.py`, `integrations/external_data.py` | Haversine curvature/sinuosity, NetworkX junction density, PyDeck/Plotly maps, cached Overpass & Open-Meteo current weather | Working; lacks DBSCAN accident hotspot clustering, GeoJSON export, heatmap layers, high-risk junction identification, and Open-Meteo forecast separation |
-| **Frontend** | `frontend/styles/theme.css`, `frontend/components/ui_components.py`, `frontend/pages/p01_*.py`–`p10_*.py` | 10-page Streamlit UI with custom navy/cyan theme | Working; needs upgrade to 11-page Smart Government Command Center (adding SafeRoute AI, Accident Severity Analytics, AI Safety Copilot, Accident Hotspot Map, Reports & Analytics) |
-| **Tests** | `tests/test_*.py` (5 test files, 18 tests) | `unittest`-based unit & FastAPI `TestClient` tests | All 18 tests passing |
+## 1. Audited Working Functionality (To Preserve)
+1. **Predictive Risk & Severity ML (`ml/training/train.py`, `ml/training/train_severity.py`):**
+   - `LogisticRegression`, `RandomForest`, `HistGradientBoosting`, and `XGBoost` benchmarked with `StratifiedKFold`, `StratifiedGroupKFold` spatial CV, `RandomizedSearchCV`, `CalibratedClassifierCV`, ROC-AUC, PR-AUC, and Brier score.
+   - Strict separation between **Road Condition/Risk** (`Low`/`Medium`/`High`), **Severity** (`Minor`/`Serious`/`Fatal`), and heuristic score (`0–100`).
+2. **Explainable AI (`ml/explainability/explainer.py`):**
+   - Hold-out permutation importance, exact analytical Linear Shapley / perturbation attribution, safe-baseline comparison, missing-factor reporting, and *"WHY is this road risky?"* summaries.
+3. **Computer Vision (`computer_vision/detector.py`, `video_processor.py`, `preprocessing.py`):**
+   - EXIF/GPS metadata stripping, image/video validation, `ultralytics` / ONNX YOLO interface, and an honest Non-AI region-proposal heuristic fallback (`is_ai_model = False`).
+4. **Geospatial, SafeRoute, Weather & Simulator (`geospatial/*`, `intelligence/*`, `integrations/*`):**
+   - Haversine curvature/sinuosity, DBSCAN spatial clustering, GeoJSON export, Open-Meteo current vs 24h forecast separation, NetworkX SafeRoute AI, 7-lever Intervention Simulator, and multi-criteria Prioritization.
+5. **FastAPI Backend & SQLite Migrations (`backend/*`, `database/*`):**
+   - HS256 JWT auth, `bcrypt` hashing, RBAC (`public`, `analyst`, `admin`), rate limiting, versioned `schema_migrations`, `inspection_tasks`, `accident_records`, and 25 passing `unittest` tests.
 
 ---
 
-## 2. Detailed Findings: Gaps, Bugs, Dependencies & Scientific Integrity
+## 2. Identified Gaps for ROADGUARD AI 3.0 (India Multilingual Ecosystem)
 
-### A. Runtime Environment & Dependency Audit
-Inspection of the active Python 3.14 environment revealed:
-- **Installed:** `scikit-learn 1.7.2`, `xgboost 3.4.1`, `torch 2.13.0+cpu`, `torchvision 0.28.0+cpu`, `onnxruntime 1.30.0`, `pydeck 0.9.3`, `plotly 6.9.0`, `networkx 3.6.1`, `fastapi 0.141.1`, `uvicorn 0.51.0`, `streamlit 1.59.2`, `chromadb 1.5.9`, `sentence-transformers 6.0.1`, `groq 0.37.1`, `openai 3.13.0`, `pillow 12.3.0`, `scipy 1.18.0`, `pandas 2.3.3`, `numpy 2.5.1`.
-- **Not Installed in Current Environment:** `lightgbm`, `shap`, `ultralytics`, `cv2` (`opencv-python-headless`), `geopandas`, `osmnx`, `folium`, `streamlit_folium`, `shapely`, `sqlalchemy`, `pytest`.
-- **Architectural Implication:** All upgraded v2.0 engines must support optional heavy libraries (`lightgbm`, `shap`, `ultralytics`, `cv2`, `geopandas`) gracefully when installed in cloud/full environments **while providing real, mathematically sound pure-Python/NumPy/Scikit-learn/PyTorch/ONNX/NetworkX execution paths in the local runtime** without crashing or faking results.
-
-### B. ML & Evaluation Audit (`ml/training/train.py`)
-1. **Verified Honest Baseline:** Current `ml/models/evaluation_results.json` reports real metrics on the synthetic benchmark (`n=1500`, 80/20 stratified split): `LogisticRegression` achieved Test F1-Macro `0.8247`, ROC-AUC `0.9566`, CV F1-Macro `0.7873 ± 0.0207`.
-2. **Identified Gaps:**
-   - No `PR-AUC` (`average_precision_score`), probability calibration (`CalibratedClassifierCV` / Brier score), or hyperparameter search (`RandomizedSearchCV`).
-   - No `LightGBM` (or `HistGradientBoostingClassifier` native fallback when `lightgbm` is absent).
-   - Random `train_test_split` / `StratifiedKFold` only—no **spatial/corridor-grouped cross-validation** (`StratifiedGroupKFold`) to check generalization across distinct geographic regions.
-   - No **Accident Severity Prediction** model (`Phase 2.5`) separate from accident/infrastructure risk tier.
-
-### C. Computer Vision Audit (`computer_vision/detector.py`)
-- Confirmed **no fake AI predictions**: `_run_non_ai_visual_inspection` explicitly sets `is_ai_model = False` and uses Sobel gradients, local dark-anomaly filtering, and specular color variance.
-- **Identified Gaps:** No YOLO (`ultralytics` / ONNX YOLO) object detection pipeline, no bounding-box per-hazard confidence + severity classification output schema, and no video upload + frame extraction pipeline.
-
-### D. Geospatial & Weather Audit
-- **Geospatial:** `geospatial/road_network.py` computes curvature and intersection density, but lacks **DBSCAN hotspot spatial clustering**, **GeoJSON FeatureCollection export**, **geographic risk heatmaps**, and **high-risk junction identification**.
-- **Weather:** `integrations/open_meteo.py` mixes `current` and `hourly[0]` without distinguishing current weather observations from short-range forecasts or generating combined infrastructure-weather advisories.
-
-### E. Security & Reliability Audit
-- `backend/authentication/auth.py` uses HS256 JWT + `bcrypt` hashing cleanly; `config.py` includes a dev fallback `SECRET_KEY` (acceptable for local dev if warned in logs when `ENVIRONMENT=production`).
-- `database/models.py` uses `CREATE TABLE IF NOT EXISTS`, which cannot add columns or new tables cleanly in-place without an explicit versioned migration runner.
-- `frontend/pages/*` imports `backend.services.road_service` directly rather than documenting/supporting decoupled REST API calls; business logic is properly separated from `app.py` already, and should remain modular.
+| Gap Area | Finding in v2.0 Codebase | Required v3.0 Transformation |
+| :--- | :--- | :--- |
+| **Multilingual Voice & LLM (Sarvam AI)** | No Sarvam AI integration exists (`SARVAM_API_KEY` absent from `config.py`). | Integrate **Saaras v4** (STT + translit + codemix + language detection), **Sarvam Translate v1 / Mayura v1**, **Bulbul v4 Flash** (TTS with speaker selection across 11 supported Indic/EN-IN codes), **Sarvam 105B** (Copilot + structured complaint understanding), and **Sarvam Vision** (`/doc-ai/v1` for scanned inspection documents). |
+| **Citizen Interface (BhashaSetu)** | Citizen reporting is English-only text/form inside `p10_authority_center.py`. | Build **BhashaSetu — Speak Your Road Problem**: voice mic (`streamlit_mic_recorder`) + text input, 11+ Indian languages + Hinglish, live transcription, AI structured extraction, duplicate check, explicit GPS consent, photo triage, complaint ID & spoken Bulbul confirmation. |
+| **Complaint Lifecycle** | `hazard_reports` only has `pending`/`verified`/`rejected`/`resolved`; no dedicated multi-step `Submitted -> Under Review -> Verified -> Assigned -> In Progress -> Resolved / Rejected` workflow or language metadata. | Add `complaints` table (with `complaint_code`, `language_code`, `original_text`, `english_text`, `category`, `location_consent`, `duplicate_of_id`, `status`, `before_image_id`, `after_image_id`, `voice_retained_seconds=0` ephemeral audio policy). |
+| **India Geospatial Hierarchy** | Seeded segments only cover Karnataka (`region` text field). No State / District / City filtering. | Add `state`, `district`, `city` columns + multi-state Indian rural & highway corridors (Maharashtra, UP, Tamil Nadu, Rajasthan, Assam, Karnataka, West Bengal, Gujarat) with missing-OSM-tag transparency. |
+| **Smart Government Command Center** | 11 pages in dark theme only; missing dedicated User Management, Complaint Tracking, Weather Intelligence, and Multilingual UI switching. | Upgrade to **13-Page Command Center** with Light & Dark theme toggle, live UI language selector, mobile-friendly BhashaSetu reporting, and Admin User Management. |
+| **Privacy & Ephemeral Voice** | Image EXIF stripping exists, but no explicit GPS consent prompt or ephemeral voice deletion policy. | Require explicit GPS consent before storing coordinates and **never** persist raw voice recordings on disk (process in-memory -> discard immediately -> log retention=0s). |
+| **Runtime Dependencies Audit** | `sarvamai`, `lightgbm`, `shap`, `ultralytics`, `cv2`, `geopandas`, `osmnx`, `folium`, `pytest` are not installed in the offline Python 3.14 runtime (`streamlit_mic_recorder`, `httpx`, `requests`, `torch`, `torchvision`, `xgboost`, `sklearn`, `networkx`, `pydeck`, `plotly` ARE installed). | Use direct `requests`/`httpx` REST integration for Sarvam AI (with retry, timeout, quota handling, caching, and graceful offline fallback), and maintain full offline compatibility. |

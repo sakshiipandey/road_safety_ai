@@ -1,6 +1,7 @@
 """
-ROADGUARD AI 2.0
-Centralized application configuration and environment management.
+ROADGUARD AI 3.0
+India's First Multilingual AI-Powered Preventive Road Safety Intelligence Ecosystem.
+Centralized configuration and environment management.
 """
 
 from __future__ import annotations
@@ -18,14 +19,14 @@ load_dotenv(BASE_DIR / ".env")
 class Settings:
     """Application settings loaded from environment variables with safe defaults."""
 
-    APP_NAME: str = "ROADGUARD AI 2.0"
+    APP_NAME: str = "ROADGUARD AI 3.0"
     APP_FULL_NAME: str = (
-        "Explainable, Geospatially Intelligent Road Safety & Preventive Infrastructure Platform"
+        "India's First Multilingual AI-Powered Preventive Road Safety Intelligence Ecosystem"
     )
-    APP_VERSION: str = "2.0.0"
-    TAGLINE: str = "Predict. Explain. Route. Prioritize. Prevent."
+    APP_VERSION: str = "3.0.0"
+    TAGLINE: str = "Predict. Explain. Speak. Route. Prioritize. Prevent."
     COMPETITION: str = "Road Safety Hackathon 2027"
-    THEME: str = "Safer Speeds on Rural Roads and Highways"
+    THEME: str = "Safer Speeds on Indian Rural Roads and Highways"
 
     ENVIRONMENT: str = os.getenv("ROADGUARD_ENV", "development")
     DEBUG: bool = os.getenv("ROADGUARD_DEBUG", "false").lower() == "true"
@@ -33,7 +34,7 @@ class Settings:
     # Security & Auth
     SECRET_KEY: str = os.getenv(
         "ROADGUARD_SECRET_KEY",
-        "dev-only-change-me-in-production-roadguard-ai-v2",
+        "dev-only-change-me-in-production-roadguard-ai-v3",
     )
     TOKEN_ALGORITHM: str = os.getenv("ROADGUARD_TOKEN_ALGORITHM", "HS256")
     ACCESS_TOKEN_EXPIRE_MINUTES: int = int(
@@ -48,6 +49,7 @@ class Settings:
     METADATA_DIR: Path = DATA_DIR / "metadata"
     OSM_CACHE_DIR: Path = RAW_DATA_DIR / "osm_cache"
     WEATHER_CACHE_DIR: Path = RAW_DATA_DIR / "weather_cache"
+    SARVAM_CACHE_DIR: Path = RAW_DATA_DIR / "sarvam_cache"
     UPLOAD_DIR: Path = DATA_DIR / "uploads"
     LOG_DIR: Path = BASE_DIR / "logs"
 
@@ -84,20 +86,36 @@ class Settings:
         os.getenv("ROADGUARD_REQUEST_TIMEOUT_SECONDS", "15")
     )
 
-    # Optional LLM Copilot Credentials (Never hardcode keys)
+    # Sarvam AI Multilingual Intelligence (Never expose key to frontend)
+    SARVAM_API_KEY: str = os.getenv("SARVAM_API_KEY", "")
+    SARVAM_BASE_URL: str = os.getenv("SARVAM_BASE_URL", "https://api.sarvam.ai")
+    SARVAM_STT_MODEL: str = os.getenv("SARVAM_STT_MODEL", "saaras:v4")
+    SARVAM_TRANSLATE_MODEL: str = os.getenv("SARVAM_TRANSLATE_MODEL", "sarvam-translate:v1")
+    SARVAM_TTS_MODEL: str = os.getenv("SARVAM_TTS_MODEL", "bulbul:v4-flash")
+    SARVAM_LLM_MODEL: str = os.getenv("SARVAM_LLM_MODEL", "sarvam-105b")
+    SARVAM_TIMEOUT_SECONDS: int = int(os.getenv("SARVAM_TIMEOUT_SECONDS", "25"))
+    SARVAM_MAX_RPM: int = int(os.getenv("SARVAM_MAX_RPM", "60"))
+    SARVAM_USAGE_LOG: Path = LOG_DIR / "sarvam_usage.jsonl"
+
+    # Optional Fallback LLM Credentials
     GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
     OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
     COPILOT_LLM_MODEL: str = os.getenv("ROADGUARD_COPILOT_MODEL", "llama-3.3-70b-versatile")
 
-    # Uploads & Rate Limiting
+    # Privacy & Uploads
+    VOICE_RETENTION_SECONDS: int = 0  # Ephemeral: raw audio processed in-memory and never persisted
     MAX_IMAGE_SIZE_BYTES: int = int(
         os.getenv("ROADGUARD_MAX_IMAGE_SIZE_BYTES", str(10 * 1024 * 1024))
     )
     MAX_VIDEO_SIZE_BYTES: int = int(
         os.getenv("ROADGUARD_MAX_VIDEO_SIZE_BYTES", str(50 * 1024 * 1024))
     )
+    MAX_AUDIO_SIZE_BYTES: int = int(
+        os.getenv("ROADGUARD_MAX_AUDIO_SIZE_BYTES", str(15 * 1024 * 1024))
+    )
     ALLOWED_IMAGE_EXTENSIONS: tuple[str, ...] = (".jpg", ".jpeg", ".png", ".webp")
     ALLOWED_VIDEO_EXTENSIONS: tuple[str, ...] = (".mp4", ".avi", ".mov", ".mkv")
+    ALLOWED_AUDIO_EXTENSIONS: tuple[str, ...] = (".wav", ".mp3", ".m4a", ".ogg", ".webm", ".flac", ".aac")
     RATE_LIMIT_REQUESTS_PER_MINUTE: int = int(
         os.getenv("ROADGUARD_RATE_LIMIT_RPM", "180")
     )
@@ -129,6 +147,7 @@ class Settings:
             cls.METADATA_DIR,
             cls.OSM_CACHE_DIR,
             cls.WEATHER_CACHE_DIR,
+            cls.SARVAM_CACHE_DIR,
             cls.UPLOAD_DIR,
             cls.LOG_DIR,
             cls.ML_MODELS_DIR,

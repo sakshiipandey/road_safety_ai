@@ -234,3 +234,50 @@ def export_corridor_geojson(
         )
 
     return {"type": "FeatureCollection", "features": features}
+
+
+def cluster_complaints_dbscan(
+    complaints: List[Dict[str, Any]],
+    eps_km: float = 2.0,
+    min_samples: int = 2,
+) -> Dict[str, Any]:
+    """Cluster geo-consented citizen complaints using Haversine DBSCAN."""
+    geo_pts = [
+        c
+        for c in complaints
+        if c.get("latitude") is not None and c.get("longitude") is not None
+    ]
+    if not geo_pts:
+        return {"total_geo_complaints": 0, "clusters_count": 0, "clusters": []}
+
+    coords_rad = np.radians([[float(c["latitude"]), float(c["longitude"])] for c in geo_pts])
+    labels = DBSCAN(
+        eps=eps_km / EARTH_RADIUS_KM,
+        min_samples=min_samples,
+        metric="haversine",
+    ).fit_predict(coords_rad)
+
+    grouped: Dict[int, List[Dict[str, Any]]] = {}
+    for c, lbl in zip(geo_pts, labels):
+        if int(lbl) >= 0:
+            grouped.setdefault(int(lbl), []).append(c)
+
+    clusters = []
+    for cid, items in grouped.items():
+        categories = sorted({str(i["category"]) for i in items})
+        clusters.append(
+            {
+                "cluster_id": f"CMP-CL-{cid + 1:02d}",
+                "centroid_lat": round(float(np.mean([float(i["latitude"]) for i in items])), 5),
+                "centroid_lon": round(float(np.mean([float(i["longitude"]) for i in items])), 5),
+                "complaint_count": len(items),
+                "categories": categories,
+                "states": sorted({str(i.get("state", "")) for i in items}),
+            }
+        )
+    clusters.sort(key=lambda x: x["complaint_count"], reverse=True)
+    return {
+        "total_geo_complaints": len(geo_pts),
+        "clusters_count": len(clusters),
+        "clusters": clusters,
+    }

@@ -125,6 +125,9 @@ def compute_intersection_density(
 
 def filter_segments_by_bounds(
     segments: List[dict],
+    state: str | None = None,
+    district: str | None = None,
+    city: str | None = None,
     region: str | None = None,
     road_category: str | None = None,
     risk_tier: str | None = None,
@@ -132,9 +135,15 @@ def filter_segments_by_bounds(
     center_lon: float | None = None,
     radius_km: float | None = None,
 ) -> List[dict]:
-    """Filter road segments geographically and by attribute filters."""
+    """Filter road segments by India State/District/City hierarchy, category, risk, and radius."""
     filtered: List[dict] = []
     for seg in segments:
+        if state and state != "All" and seg.get("state") != state:
+            continue
+        if district and district != "All" and seg.get("district") != district:
+            continue
+        if city and city != "All" and seg.get("city") != city:
+            continue
         if region and region != "All" and seg.get("region") != region:
             continue
         if road_category and road_category != "All" and seg.get("road_category") != road_category:

@@ -8,6 +8,7 @@ from pathlib import Path
 
 from database.connection import get_db
 from database.init_db import hash_password, init_database, verify_password
+from ml.data_ingestion.generator import SAMPLE_CORRIDORS
 
 
 class TestDatabase(unittest.TestCase):
@@ -40,10 +41,16 @@ class TestDatabase(unittest.TestCase):
                 "road_images",
                 "intervention_scenarios",
                 "model_versions",
+                "inspection_tasks",
+                "accident_records",
+                "complaints",
+                "schema_migrations",
             }
             self.assertTrue(expected.issubset(tables))
             seg_count = conn.execute("SELECT COUNT(*) FROM road_segments").fetchone()[0]
-            self.assertEqual(seg_count, 8)
+            self.assertEqual(seg_count, len(SAMPLE_CORRIDORS))
+            cmp_count = conn.execute("SELECT COUNT(*) FROM complaints").fetchone()[0]
+            self.assertGreaterEqual(cmp_count, 4)
             user_count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
             self.assertEqual(user_count, 3)
 

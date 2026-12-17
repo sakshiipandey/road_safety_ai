@@ -1,20 +1,20 @@
 """
-ROADGUARD AI 2.0 — Phase 4: Grounded AI Road Safety Copilot (RAG).
+ROADGUARD AI 3.0 — Multilingual AI Road Safety Copilot (Sarvam 105B + RAG + Tools).
 
-Retrieves real database records, prioritization queues, XAI drivers, ML evaluation
-reports, and dataset documentation using TF-IDF vector retrieval (+ optional
-ChromaDB/LLM synthesis if API keys are provided).
-
-STRICT GROUNDING POLICY:
-- Never invents statistics or road segments not retrieved from the live system.
-- Always includes source references and separates **Evidence** from **Recommendations**.
+Supports Hindi, English, Hinglish, and regional Indian languages via Sarvam AI:
+- Transcribes voice queries via Saaras v4 (optional)
+- Understands intent in Hindi & English
+- Retrieves actual SQLite records (segments, verified hazards, multilingual complaints,
+  inspection tasks, ML explanations, weather, and simulations)
+- Synthesizes answers via Sarvam 105B (when key configured) or grounded offline synthesizer
+- Generates spoken responses via Bulbul v4 Flash (optional)
 """
 
 from __future__ import annotations
 
 import json
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -22,11 +22,12 @@ from sklearn.metrics.pairwise import cosine_similarity
 
 from config import settings
 from intelligence.intervention_simulator import InterventionSimulator
+from intelligence.multilingual import MultilingualService, detect_script_language
 from intelligence.prioritization import ActionPrioritizationEngine
 
 
 class RoadSafetyCopilotRAG:
-    """Retrieval-Augmented Road Safety Copilot grounded in live application state."""
+    """Multilingual Grounded RAG Road Safety Copilot powered by Sarvam 105B."""
 
     def __init__(
         self,
@@ -34,11 +35,15 @@ class RoadSafetyCopilotRAG:
         hazards: List[Dict[str, Any]],
         inspection_tasks: List[Dict[str, Any]] | None = None,
         accident_records: List[Dict[str, Any]] | None = None,
+        complaints: List[Dict[str, Any]] | None = None,
+        ml_service: Optional[MultilingualService] = None,
     ) -> None:
         self.segments = segments
         self.hazards = hazards
         self.inspection_tasks = inspection_tasks or []
         self.accident_records = accident_records or []
+        self.complaints = complaints or []
+        self.ml_service = ml_service or MultilingualService()
         self.prioritizer = ActionPrioritizationEngine()
         self.ranked = self.prioritizer.rank_segments(segments) if segments else []
         self.corpus = self._build_knowledge_corpus()
@@ -48,77 +53,55 @@ class RoadSafetyCopilotRAG:
 
         for r in self.ranked:
             seg = next((s for s in self.segments if s["segment_id"] == r["segment_id"]), {})
+            ver_cmp = sum(
+                1
+                for c in self.complaints
+                if c.get("segment_id") == r["segment_id"] and c.get("status") in ("Verified", "Assigned", "In Progress")
+            )
             text = (
-                f"Segment {r['segment_id']} ({r['name']}) in {r['region']} | Category: {r['road_category']} | "
-                f"Risk Tier: {r['risk_tier']} ({r['risk_score']}/100) | Priority Rank #{r['rank']} "
-                f"({r['priority_category']}, score {r['priority_score']}/100). "
+                f"Segment {r['segment_id']} ({r['name']}) | State: {seg.get('state', 'Karnataka')}, "
+                f"District: {seg.get('district', r['region'])}, City: {seg.get('city', '-')}. "
+                f"Category: {r['road_category']} | Risk Tier: {r['risk_tier']} ({r['risk_score']}/100) | "
+                f"Priority Rank #{r['rank']} ({r['priority_category']}, {r['priority_score']}/100). "
                 f"Surface: {seg.get('surface_condition')}, Lighting: {seg.get('lighting_status')}, "
                 f"Signage: {seg.get('signage_quality')}, Curvature: {seg.get('curvature_index')}, "
-                f"Posted Speed: {seg.get('posted_speed_kmh')} km/h, Weather: {seg.get('weather_condition')} "
-                f"(rain {seg.get('rainfall_mm_hr', 0)} mm/hr, visibility {seg.get('visibility_m', 'N/A')} m). "
-                f"Drivers: {', '.join(r['main_contributing_factors'])}. "
-                f"Reason: {r['reason_for_prioritization']} Recommended: {r['recommended_inspection']}"
+                f"Weather: {seg.get('weather_condition')} ({seg.get('rainfall_mm_hr', 0)} mm/hr). "
+                f"Verified Complaints: {ver_cmp}. Drivers: {', '.join(r['main_contributing_factors'])}. "
+                f"Recommended: {r['recommended_inspection']}"
             )
-            docs.append(
-                {
-                    "source_id": f"segment:{r['segment_id']}",
-                    "source_type": "Road Segment & Priority Record",
-                    "text": text,
-                }
-            )
+            docs.append({"source_id": f"segment:{r['segment_id']}", "source_type": "Road Segment", "text": text})
 
-        for h in self.hazards:
-            text = (
-                f"Hazard Report #{h['id']} on {h.get('segment_id') or 'Geo Pin'} | Type: {h['hazard_type']} | "
-                f"Severity: {h['severity_hint']} | Status: {h['verification_status']} | "
-                f"Description: {h['description']}"
-            )
+        for c in self.complaints:
             docs.append(
                 {
-                    "source_id": f"hazard:{h['id']}",
-                    "source_type": "Hazard Report",
-                    "text": text,
-                }
-            )
-
-        for t in self.inspection_tasks:
-            text = (
-                f"Inspection Task #{t['id']} for {t['segment_id']} | Priority: {t['priority_category']} | "
-                f"Status: {t['status']} | Assigned To: {t['assigned_to']} | Title: {t['title']}"
-            )
-            docs.append(
-                {
-                    "source_id": f"task:{t['id']}",
-                    "source_type": "Inspection Task",
-                    "text": text,
-                }
-            )
-
-        eval_path = settings.ML_MODELS_DIR / "evaluation_results.json"
-        if eval_path.exists():
-            ev = json.loads(eval_path.read_text(encoding="utf-8"))
-            sel = ev.get("selected_model", "Unknown")
-            tm = ev.get("models", {}).get(sel, {}).get("test_metrics", {})
-            docs.append(
-                {
-                    "source_id": "ml:evaluation_results",
-                    "source_type": "ML Evaluation Report",
+                    "source_id": f"complaint:{c['complaint_code']}",
+                    "source_type": "Citizen Complaint",
                     "text": (
-                        f"Active Risk ML Model: {sel} ({ev.get('model_version')}). "
-                        f"Synthetic benchmark hold-out F1-macro={tm.get('f1_macro')}, "
-                        f"ROC-AUC={tm.get('roc_auc_ovr_macro')}, PR-AUC={tm.get('pr_auc_macro')}."
+                        f"Complaint {c['complaint_code']} ({c['status']}) on {c.get('segment_id') or 'Geo'} "
+                        f"in {c.get('district')}, {c.get('state')} | Category: {c['category']} | "
+                        f"Lang: {c['language_code']} | Summary: {c['english_summary']}"
                     ),
                 }
             )
 
-        doc_path = settings.METADATA_DIR / "dataset_documentation.md"
-        if doc_path.exists():
-            snippet = doc_path.read_text(encoding="utf-8")[:1500]
+        for h in self.hazards:
             docs.append(
                 {
-                    "source_id": "doc:dataset_documentation",
-                    "source_type": "Dataset Documentation",
-                    "text": snippet,
+                    "source_id": f"hazard:{h['id']}",
+                    "source_type": "Hazard Report",
+                    "text": (
+                        f"Hazard #{h['id']} on {h.get('segment_id') or 'Geo'} | {h['hazard_type']} | "
+                        f"Status: {h['verification_status']} | {h['description']}"
+                    ),
+                }
+            )
+
+        for t in self.inspection_tasks:
+            docs.append(
+                {
+                    "source_id": f"task:{t['id']}",
+                    "source_type": "Inspection Task",
+                    "text": f"Task #{t['id']} for {t['segment_id']} ({t['status']}): {t['title']} -> {t['assigned_to']}",
                 }
             )
 
@@ -145,66 +128,108 @@ class RoadSafetyCopilotRAG:
                 )
         return results
 
-    def answer(self, query: str) -> Dict[str, Any]:
-        """Answer authority question using live DB tools + RAG retrieval (+ optional LLM)."""
-        q_lower = query.lower().strip()
-        retrieved = self._retrieve(query, top_k=5)
+    def answer(
+        self,
+        query: str,
+        response_language: str = "auto",
+        include_voice: bool = False,
+        speaker: str = "shubh",
+    ) -> Dict[str, Any]:
+        """Answer Hindi, English, or regional authority query strictly from live DB records."""
+        detected_lang = (
+            detect_script_language(query)
+            if response_language in ("auto", "", None)
+            else response_language
+        )
+
+        # Translate Hindi/regional query to English for deterministic SQL/TF-IDF retrieval
+        retrieval_query = query
+        if detected_lang != "en-IN":
+            tr_q = self.ml_service.translate_preserving_terms(query, detected_lang, "en-IN")
+            if tr_q.get("translated_text"):
+                retrieval_query = tr_q["translated_text"]
+
+        q_lower = f"{query} {retrieval_query}".lower()
+        retrieved = self._retrieve(retrieval_query, top_k=5)
 
         evidence_bullets: List[str] = []
         recommendations: List[str] = []
         tool_sources: List[str] = []
 
-        # Intent 1: Compare before/after intervention (e.g., streetlights)
-        if any(k in q_lower for k in ("before and after", "streetlight", "lighting", "simulate", "intervention")):
-            target_seg = self._match_segment_in_query(query) or (
+        # Intent A: Verified complaints per road segment
+        if any(k in q_lower for k in ("complaint", "complaints", "शिकायत", "bhashasetu")):
+            counts: Dict[str, int] = {}
+            for c in self.complaints:
+                if c.get("status") in ("Verified", "Assigned", "In Progress"):
+                    sid = c.get("segment_id") or "Geo-Pin"
+                    counts[sid] = counts.get(sid, 0) + 1
+            for sid, cnt in sorted(counts.items(), key=lambda x: x[1], reverse=True)[:5]:
+                seg = next((s for s in self.segments if s["segment_id"] == sid), {})
+                evidence_bullets.append(
+                    f"`{sid}` ({seg.get('name', sid)}, {seg.get('district', '-')}, {seg.get('state', '-')}) "
+                    f"has **{cnt}** verified/active citizen complaint(s)."
+                )
+                tool_sources.append(f"complaints:{sid}")
+            if not evidence_bullets and self.complaints:
+                for c in self.complaints[:4]:
+                    evidence_bullets.append(
+                        f"`{c['complaint_code']}` ({c['status']}): {c['category']} in {c.get('district')} — {c['english_summary']}"
+                    )
+                    tool_sources.append(f"complaint:{c['complaint_code']}")
+            recommendations.append("Prioritize verification and field inspection on corridors with multiple corroborated citizen complaints.")
+
+        # Intent B: Intervention simulation ("before and after", "streetlight")
+        elif any(k in q_lower for k in ("before and after", "streetlight", "lighting", "simulate", "स्ट्रीटलाइट")):
+            target_seg = self._match_segment_in_query(retrieval_query) or (
                 next((s for s in self.segments if s.get("lighting_status") in ("None", "Partial")), self.segments[0])
                 if self.segments
                 else None
             )
             if target_seg:
-                sim = InterventionSimulator()
-                interventions = ["improve_lighting"]
-                if "sign" in q_lower:
-                    interventions.append("install_signs")
-                if "pothole" in q_lower or "surface" in q_lower:
-                    interventions.append("improve_surface")
-                res = sim.simulate(target_seg, interventions, segment_id=target_seg["segment_id"], include_ml_sensitivity=False)
-                b = res["baseline_assessment"]
-                a = res["simulated_assessment"]
+                res = InterventionSimulator().simulate(
+                    target_seg, ["improve_lighting"], segment_id=target_seg["segment_id"], include_ml_sensitivity=False
+                )
+                b, a = res["baseline_assessment"], res["simulated_assessment"]
                 evidence_bullets.append(
-                    f"Simulated intervention on `{target_seg['segment_id']}` ({target_seg['name']}): "
-                    f"Baseline heuristic risk score = **{b['assessment_score']}/100 ({b['risk_tier']})**; "
-                    f"Hypothetical post-intervention score = **{a['assessment_score']}/100 ({a['risk_tier']})** "
-                    f"(delta `{res['score_delta']:+.1f}` pts)."
+                    f"Hypothetical streetlight simulation on `{target_seg['segment_id']}` ({target_seg['name']}): "
+                    f"Baseline heuristic risk **{b['assessment_score']}/100 ({b['risk_tier']})** -> "
+                    f"Simulated **{a['assessment_score']}/100 ({a['risk_tier']})** (`{res['score_delta']:+.1f}` pts)."
                 )
-                evidence_bullets.append(
-                    f"Estimated cost range: **{res['estimated_cost_range']}** | Feasibility: {res['implementation_feasibility']}."
-                )
-                recommendations.append(
-                    "Treat this delta as hypothetical scenario sensitivity; verify power/solar feasibility and sightlines on-site before work-order issuance."
-                )
+                evidence_bullets.append(f"Estimated cost: **{res['estimated_cost_range']}** ({res['implementation_feasibility']}).")
+                recommendations.append("Validate pole spacing and solar irradiance on-site; treat score shift as hypothetical sensitivity only.")
                 tool_sources.append(f"simulator:{target_seg['segment_id']}")
 
-        # Intent 2: Top N critical / maintenance / prioritized segments
-        elif any(k in q_lower for k in ("most critical", "top", "priorit", "maintenance", "immediate", "queue")):
+        # Intent C: Most dangerous / critical / immediate inspection / district filter
+        elif any(k in q_lower for k in ("critical", "dangerous", "top", "immediate", "priorit", "maintenance", "खतरनाक", "निरीक्षण", "प्राथमिकता")):
+            matched_district = next(
+                (s.get("district") for s in self.segments if s.get("district") and s["district"].lower() in q_lower),
+                None,
+            )
+            matched_state = next(
+                (s.get("state") for s in self.segments if s.get("state") and s["state"].lower() in q_lower),
+                None,
+            )
+            pool = [
+                r
+                for r in self.ranked
+                if (not matched_district or next((s.get("district") for s in self.segments if s["segment_id"] == r["segment_id"]), None) == matched_district)
+                and (not matched_state or next((s.get("state") for s in self.segments if s["segment_id"] == r["segment_id"]), None) == matched_state)
+            ] or self.ranked
+
             match_n = re.search(r"\b(\d+)\b", q_lower)
-            limit = min(int(match_n.group(1)), len(self.ranked)) if match_n else min(5, len(self.ranked))
-            for r in self.ranked[:limit]:
+            limit = min(int(match_n.group(1)), len(pool)) if match_n else min(5, len(pool))
+            for r in pool[:limit]:
                 evidence_bullets.append(
-                    f"**#{r['rank']} {r['segment_id']}** ({r['name']}): Priority **{r['priority_category']}** "
-                    f"({r['priority_score']}/100), Risk **{r['risk_tier']}** ({r['risk_score']}/100). "
-                    f"Drivers: {', '.join(r['main_contributing_factors']) or 'Routine'}."
+                    f"**#{r['rank']} {r['segment_id']}** ({r['name']}): Priority **{r['priority_category']}** ({r['priority_score']}/100), "
+                    f"Risk **{r['risk_tier']}** ({r['risk_score']}/100). Drivers: {', '.join(r['main_contributing_factors']) or 'Routine'}."
                 )
                 tool_sources.append(f"priority:{r['segment_id']}")
-            if self.ranked:
-                top1 = self.ranked[0]
-                recommendations.append(
-                    f"Dispatch immediate field inspection to `{top1['segment_id']}`: {top1['recommended_inspection']}"
-                )
+            if pool:
+                recommendations.append(f"Dispatch immediate field audit to `{pool[0]['segment_id']}`: {pool[0]['recommended_inspection']}")
 
-        # Intent 3: Specific segment explanation ("Why is RG-NH48-001 high risk?")
-        elif self._match_segment_in_query(query) is not None or "why" in q_lower:
-            seg = self._match_segment_in_query(query) or (
+        # Intent D: Why is segment high risk?
+        elif self._match_segment_in_query(retrieval_query) is not None or any(k in q_lower for k in ("why", "क्यों", "high risk")):
+            seg = self._match_segment_in_query(retrieval_query) or (
                 next((s for s in self.segments if s.get("risk_tier") == "High"), self.segments[0])
                 if self.segments
                 else None
@@ -213,44 +238,48 @@ class RoadSafetyCopilotRAG:
                 r_item = next((r for r in self.ranked if r["segment_id"] == seg["segment_id"]), None)
                 drivers = r_item["main_contributing_factors"] if r_item else []
                 evidence_bullets.append(
-                    f"Corridor `{seg['segment_id']}` ({seg['name']}) is rated **{seg.get('risk_tier')} Risk** "
-                    f"({seg.get('risk_score')}/100, completeness {seg.get('data_completeness_pct')}%)."
+                    f"`{seg['segment_id']}` ({seg['name']}, {seg.get('district')}, {seg.get('state')}) is rated "
+                    f"**{seg.get('risk_tier')} Risk** ({seg.get('risk_score')}/100, completeness {seg.get('data_completeness_pct')}%)."
                 )
                 evidence_bullets.append(
-                    f"Observed infrastructure & weather: Surface={seg.get('surface_condition')}, "
-                    f"Curvature={seg.get('curvature_index')}, Lighting={seg.get('lighting_status')}, "
-                    f"Signage={seg.get('signage_quality')}, Weather={seg.get('weather_condition')} "
-                    f"({seg.get('rainfall_mm_hr', 0)} mm/hr)."
+                    f"Factors: Surface={seg.get('surface_condition')}, Curvature={seg.get('curvature_index')}, "
+                    f"Lighting={seg.get('lighting_status')}, Signage={seg.get('signage_quality')}, "
+                    f"Weather={seg.get('weather_condition')} ({seg.get('rainfall_mm_hr', 0)} mm/hr). Drivers: {', '.join(drivers)}."
                 )
-                if drivers:
-                    evidence_bullets.append(f"Primary contributing factors: **{', '.join(drivers)}**.")
                 for act in seg.get("recommended_actions", [])[:3]:
                     recommendations.append(act)
                 tool_sources.append(f"segment:{seg['segment_id']}")
 
-        # Fallback: Summarize top retrieved RAG evidence
         if not evidence_bullets:
             for item in retrieved[:4]:
                 evidence_bullets.append(f"[{item['source_id']}] {item['excerpt']}")
-            recommendations.append(
-                "Review the retrieved records above in the Authority Action Center or run a What-If Simulation for targeted interventions."
-            )
+            recommendations.append("Inspect retrieved corridors in the Priority Center or run a What-If simulation.")
 
-        # Optional LLM synthesis ONLY over retrieved facts when API key is configured
-        llm_summary = self._optional_llm_synthesis(query, evidence_bullets, recommendations)
+        # Synthesize response via Sarvam 105B (when key available) or grounded offline synthesizer
+        synth = self._synthesize_multilingual_answer(query, detected_lang, evidence_bullets, recommendations)
         all_sources = sorted(set(tool_sources + [r["source_id"] for r in retrieved]))
+
+        tts_audio = None
+        if include_voice and synth["text"]:
+            tts_audio = self.ml_service.synthesize_voice_response(
+                text=synth["text"][:1000],
+                lang_code=detected_lang,
+                speaker=speaker,
+            )
 
         return {
             "query": query,
-            "mode": llm_summary["mode"],
-            "answer_summary": llm_summary["text"],
+            "detected_language": detected_lang,
+            "mode": synth["mode"],
+            "answer_summary": synth["text"],
             "evidence": evidence_bullets,
             "recommendations": recommendations,
             "sources": all_sources,
             "retrieved_context": retrieved,
+            "tts_audio": tts_audio,
             "disclaimer": (
-                "All figures are retrieved strictly from the ROADGUARD AI 2.0 database and engines. "
-                "Simulated reductions and heuristic scores are decision-support estimates, not empirical crash guarantees."
+                "All statistics are retrieved strictly from live ROADGUARD AI 3.0 records. "
+                "Verified facts are separated from engineering recommendations."
             ),
         }
 
@@ -261,63 +290,43 @@ class RoadSafetyCopilotRAG:
                 return seg
         q_lower = query.lower()
         for seg in self.segments:
-            name_tokens = [t for t in seg.get("name", "").lower().split() if len(t) > 4]
-            if any(tok in q_lower for tok in name_tokens):
+            tokens = [t for t in seg.get("name", "").lower().split() if len(t) > 4]
+            if any(tok in q_lower for tok in tokens):
                 return seg
         return None
 
-    def _optional_llm_synthesis(
+    def _synthesize_multilingual_answer(
         self,
         query: str,
+        target_lang: str,
         evidence: List[str],
         recommendations: List[str],
     ) -> Dict[str, str]:
-        context_block = "\n".join(f"- {e}" for e in evidence)
+        ev_block = "\n".join(f"- {e}" for e in evidence)
         rec_block = "\n".join(f"- {r}" for r in recommendations)
 
-        if settings.GROQ_API_KEY:
-            try:
-                from groq import Groq  # type: ignore
+        if self.ml_service.client.is_configured:
+            lang_hint = "Hindi (Devanagari)" if target_lang == "hi-IN" else f"language code {target_lang}"
+            sys_prompt = (
+                "You are ROADGUARD AI 3.0 Authority Copilot. Respond strictly using ONLY the retrieved verified evidence below. "
+                "Never invent road names, accident counts, or statistics. Separate 'Verified Evidence' and 'Recommendations'. "
+                f"Reply clearly in {lang_hint}, keeping road codes like RG-NH48-001 intact."
+            )
+            res = self.ml_service.client.chat_completion(
+                messages=[
+                    {"role": "system", "content": sys_prompt},
+                    {"role": "user", "content": f"Question: {query}\n\nVerified Evidence:\n{ev_block}\n\nRecommendations:\n{rec_block}"},
+                ],
+                temperature=0.1,
+                max_tokens=500,
+            )
+            if res.get("available") and res.get("content"):
+                return {"mode": f"Sarvam 105B Grounded RAG ({target_lang})", "text": res["content"]}
 
-                client = Groq(api_key=settings.GROQ_API_KEY)
-                prompt = (
-                    "You are the ROADGUARD AI 2.0 Safety Copilot. Answer strictly using ONLY the retrieved evidence below. "
-                    "Do not invent any numbers or road segments.\n\n"
-                    f"User Question: {query}\n\nRetrieved Evidence:\n{context_block}\n\n"
-                    f"System Recommendations:\n{rec_block}"
-                )
-                resp = client.chat.completions.create(
-                    model=settings.COPILOT_LLM_MODEL,
-                    messages=[{"role": "user", "content": prompt}],
-                    temperature=0.1,
-                    max_tokens=320,
-                )
-                return {"mode": f"Groq RAG ({settings.COPILOT_LLM_MODEL})", "text": resp.choices[0].message.content or ""}
-            except Exception:
-                pass
+        text_en = f"**Verified Evidence:**\n{ev_block}\n\n**Recommendations:**\n{rec_block}"
+        if target_lang not in ("en-IN", "hinglish") and self.ml_service.client.is_configured:
+            tr = self.ml_service.translate_preserving_terms(text_en, "en-IN", target_lang)
+            if tr.get("available") and tr.get("translated_text"):
+                return {"mode": f"Grounded RAG + Sarvam Translate ({target_lang})", "text": tr["translated_text"]}
 
-        if settings.OPENAI_API_KEY:
-            try:
-                from openai import OpenAI  # type: ignore
-
-                client = OpenAI(api_key=settings.OPENAI_API_KEY)
-                prompt = (
-                    "You are the ROADGUARD AI 2.0 Safety Copilot. Answer strictly using ONLY the retrieved evidence below.\n\n"
-                    f"User Question: {query}\n\nRetrieved Evidence:\n{context_block}\n\nRecommendations:\n{rec_block}"
-                )
-                resp = client.chat.completions.create(
-                    model="gpt-4o-mini",
-                    messages=[{"role": "user", "content": prompt}],
-                    temperature=0.1,
-                    max_tokens=320,
-                )
-                return {"mode": "OpenAI RAG (gpt-4o-mini)", "text": resp.choices[0].message.content or ""}
-            except Exception:
-                pass
-
-        # Grounded offline deterministic synthesis
-        summary = (
-            f"Based on **{len(evidence)}** retrieved record(s) from the live ROADGUARD AI 2.0 database:\n\n"
-            "**Evidence:**\n" + context_block + "\n\n**Recommendations:**\n" + rec_block
-        )
-        return {"mode": "Grounded Offline RAG Synthesizer (TF-IDF + Live DB Tools)", "text": summary}
+        return {"mode": f"Grounded Offline RAG Synthesizer ({target_lang})", "text": text_en}

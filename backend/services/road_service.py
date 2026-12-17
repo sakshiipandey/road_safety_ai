@@ -14,6 +14,7 @@ from config import settings
 from database.connection import get_db
 from database.init_db import hash_password, verify_password
 from geospatial.hotspots import (
+    cluster_complaints_dbscan,
     detect_accident_hotspots_dbscan,
     export_corridor_geojson,
     identify_high_risk_junctions,
@@ -21,8 +22,10 @@ from geospatial.hotspots import (
 from geospatial.road_network import build_digital_twin_records
 from integrations.open_meteo import fetch_weather_for_location
 from integrations.openstreetmap import fetch_osm_road_segments
+from intelligence.complaint_workflow import VoiceToActionComplaintEngine
 from intelligence.copilot_rag import RoadSafetyCopilotRAG
 from intelligence.intervention_simulator import InterventionSimulator
+from intelligence.multilingual import MultilingualService
 from intelligence.prioritization import ActionPrioritizationEngine
 from intelligence.risk_engine import HybridRiskEngine
 from intelligence.saferoute import SafeRouteEngine
@@ -128,16 +131,19 @@ def create_road_segment(data: Dict[str, Any]) -> Dict[str, Any]:
         conn.execute(
             """
             INSERT INTO road_segments (
-                segment_id, name, region, road_category, surface_condition,
+                segment_id, name, state, district, city, region, road_category, surface_condition,
                 road_width_m, curvature_index, intersection_density, gradient_pct,
                 lighting_status, signage_quality, drainage_quality, safety_barrier_status,
                 posted_speed_kmh, traffic_density_level, historical_incident_count,
                 latitude, longitude, geometry_json, data_source, collected_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'api_submission', ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'api_submission', ?)
             """,
             (
                 data["segment_id"],
                 data["name"],
+                data.get("state", "Karnataka"),
+                data.get("district", "Unspecified District"),
+                data.get("city", "Rural Corridor"),
                 data.get("region", "Unspecified Corridor"),
                 data["road_category"],
                 data["surface_condition"],
@@ -357,18 +363,30 @@ def recommend_safe_routes(
     )
 
 
-def query_safety_copilot(query: str) -> Dict[str, Any]:
+def query_safety_copilot(
+    query: str,
+    response_language: str = "auto",
+    include_voice: bool = False,
+    speaker: str = "shubh",
+) -> Dict[str, Any]:
     segments = list_road_segments_enriched()
     hazards = list_hazard_reports()
     tasks = list_inspection_tasks()
     accidents = list_accident_records()
+    complaints = list_complaints()
     copilot = RoadSafetyCopilotRAG(
         segments=segments,
         hazards=hazards,
         inspection_tasks=tasks,
         accident_records=accidents,
+        complaints=complaints,
     )
-    return copilot.answer(query)
+    return copilot.answer(
+        query,
+        response_language=response_language,
+        include_voice=include_voice,
+        speaker=speaker,
+    )
 
 
 def list_accident_records(severity_filter: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -389,14 +407,109 @@ def get_geospatial_hotspots(eps_km: float = 1.5, min_samples: int = 2) -> Dict[s
     segments = list_road_segments_enriched()
     hazards = list_hazard_reports()
     accidents = list_accident_records()
+    complaints = list_complaints()
     cluster_res = detect_accident_hotspots_dbscan(accidents, eps_km=eps_km, min_samples=min_samples)
+    complaint_clusters = cluster_complaints_dbscan(complaints, eps_km=max(2.0, eps_km), min_samples=1)
     junctions = identify_high_risk_junctions(segments, hazards=hazards)
     geojson = export_corridor_geojson(segments, hazards=hazards, hotspots=cluster_res["hotspots"])
     return {
         "dbscan": cluster_res,
+        "complaint_clusters": complaint_clusters,
         "high_risk_junctions": junctions,
         "geojson": geojson,
     }
+
+
+def list_complaints(
+    state: Optional[str] = None,
+    district: Optional[str] = None,
+    category: Optional[str] = None,
+    status_filter: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    clauses: List[str] = []
+    params: List[Any] = []
+    if state and state != "All":
+        clauses.append("state = ?")
+        params.append(state)
+    if district and district != "All":
+        clauses.append("district = ?")
+        params.append(district)
+    if category and category != "All":
+        clauses.append("category = ?")
+        params.append(category)
+    if status_filter and status_filter != "All":
+        clauses.append("status = ?")
+        params.append(status_filter)
+
+    where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    with get_db() as conn:
+        rows = conn.execute(
+            f"SELECT * FROM complaints {where_sql} ORDER BY id DESC",
+            tuple(params),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_complaint_by_code(complaint_code: str) -> Optional[Dict[str, Any]]:
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT * FROM complaints WHERE complaint_code = ?",
+            (complaint_code.strip().upper(),),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def update_complaint_status(
+    complaint_id: int,
+    new_status: str,
+    verifier_user_id: int,
+    assigned_to: Optional[str] = None,
+    verification_notes: Optional[str] = None,
+    after_image_id: Optional[int] = None,
+) -> Optional[Dict[str, Any]]:
+    now = _now_iso()
+    with get_db() as conn:
+        existing = conn.execute("SELECT * FROM complaints WHERE id = ?", (complaint_id,)).fetchone()
+        if not existing:
+            return None
+        new_assignee = assigned_to if assigned_to is not None else existing["assigned_to"]
+        new_notes = verification_notes if verification_notes is not None else existing["verification_notes"]
+        new_after_img = after_image_id if after_image_id is not None else existing["after_image_id"]
+        conn.execute(
+            """
+            UPDATE complaints
+            SET status = ?, assigned_to = ?, verification_notes = ?,
+                verified_by_user_id = ?, after_image_id = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (new_status, new_assignee, new_notes, verifier_user_id, new_after_img, now, complaint_id),
+        )
+        row = conn.execute("SELECT * FROM complaints WHERE id = ?", (complaint_id,)).fetchone()
+    return dict(row)
+
+
+def list_users_safe() -> List[Dict[str, Any]]:
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT id, username, email, full_name, role, is_active, created_at FROM users ORDER BY id"
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def update_user_role(user_id: int, role: str, is_active: bool) -> Optional[Dict[str, Any]]:
+    with get_db() as conn:
+        existing = conn.execute("SELECT id FROM users WHERE id = ?", (user_id,)).fetchone()
+        if not existing:
+            return None
+        conn.execute(
+            "UPDATE users SET role = ?, is_active = ? WHERE id = ?",
+            (role, 1 if is_active else 0, user_id),
+        )
+        row = conn.execute(
+            "SELECT id, username, email, full_name, role, is_active, created_at FROM users WHERE id = ?",
+            (user_id,),
+        ).fetchone()
+    return dict(row)
 
 
 def list_inspection_tasks(status_filter: Optional[str] = None) -> List[Dict[str, Any]]:

@@ -34,6 +34,9 @@ class UserLoginRequest(BaseModel):
 class RoadSegmentCreateRequest(BaseModel):
     segment_id: str = Field(..., min_length=3, max_length=50)
     name: str = Field(..., min_length=3, max_length=140)
+    state: str = Field("Karnataka", max_length=80)
+    district: str = Field("Unspecified District", max_length=80)
+    city: str = Field("Rural Corridor", max_length=80)
     region: str = Field("Unspecified Corridor", max_length=120)
     road_category: Literal[
         "National Highway", "State Highway", "Major District Road", "Village Road"
@@ -181,3 +184,68 @@ class InspectionTaskUpdateRequest(BaseModel):
     status: Literal["open", "in_progress", "completed", "deferred"]
     assigned_to: Optional[str] = Field(None, max_length=100)
     notes: Optional[str] = Field(None, max_length=500)
+
+
+class TranslateRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=2000)
+    source_language_code: str = Field("en-IN", max_length=20)
+    target_language_code: str = Field("hi-IN", max_length=20)
+    colloquial: bool = False
+
+
+class TTSRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=2500)
+    target_language_code: str = Field("hi-IN", max_length=20)
+    speaker: str = Field("shubh", max_length=40)
+
+
+class ComplaintRegisterRequest(BaseModel):
+    original_text: str = Field(..., min_length=4, max_length=2000)
+    language_code: str = Field("auto", max_length=20)
+    category_override: Optional[str] = Field(None, max_length=80)
+    severity_override: Optional[Literal["Low", "Medium", "High"]] = None
+    segment_id: Optional[str] = Field(None, max_length=50)
+    state: str = Field("Karnataka", max_length=80)
+    district: str = Field("Unspecified District", max_length=80)
+    city: str = Field("Rural Corridor", max_length=80)
+    latitude: Optional[float] = Field(None, ge=-90.0, le=90.0)
+    longitude: Optional[float] = Field(None, ge=-180.0, le=180.0)
+    location_consent: bool = False
+    speaker: str = Field("shubh", max_length=40)
+    generate_voice_confirmation: bool = True
+
+
+class ComplaintStatusUpdateRequest(BaseModel):
+    status: Literal[
+        "Submitted",
+        "Under Review",
+        "Verified",
+        "Assigned",
+        "In Progress",
+        "Resolved",
+        "Rejected",
+    ]
+    assigned_to: Optional[str] = Field(None, max_length=100)
+    verification_notes: Optional[str] = Field(None, max_length=500)
+
+    @field_validator("assigned_to", "verification_notes")
+    @classmethod
+    def sanitize_cmp_notes(cls, v: Optional[str]) -> Optional[str]:
+        return _sanitize_text(v) if v else None
+
+
+class UserRoleUpdateRequest(BaseModel):
+    role: Literal["public", "analyst", "admin"]
+    is_active: bool = True
+
+
+class CopilotMultilingualQueryRequest(BaseModel):
+    query: str = Field(..., min_length=3, max_length=600)
+    response_language: str = Field("auto", max_length=20)
+    include_voice: bool = False
+    speaker: str = Field("shubh", max_length=40)
+
+    @field_validator("query")
+    @classmethod
+    def clean_copilot_query(cls, v: str) -> str:
+        return _sanitize_text(v)
