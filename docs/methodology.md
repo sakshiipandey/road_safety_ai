@@ -1,16 +1,17 @@
-# ROADGUARD AI (Version 1.0) — AI, Geospatial & Risk Methodology
+# ROADGUARD AI 2.0 — AI, Geospatial & Routing Methodology
 
-## 1. Hybrid Multi-Factor Risk Assessment
-- **Rule-Based Heuristic Index (0–100):** Aggregates four transparent domain blocks—Infrastructure (surface condition, curvature, lighting, signage, intersection density, width, gradient), Environment (weather, rainfall, visibility), Traffic/Speed Context (posted speed, speed-curvature alignment mismatch, historical incidents), and Location/Hazards.
-- **Supervised ML Pipeline:** Compares Logistic Regression, Random Forest, Gradient Boosting, and XGBoost using 5-fold `StratifiedKFold` cross-validation and an 80/20 stratified hold-out test split after deduplication.
+## 1. Hybrid Road Risk & Separate Accident Severity ML
+- **Rule-Based Heuristic Index (0–100):** Transparent scoring across Infrastructure, Environment, Traffic/Speed Context, and Location/Hazards.
+- **Supervised Risk Pipeline (`ml/training/train.py`):** Leak-free `RoadFeatureEngineer` + `ColumnTransformer` evaluated via 5-fold `StratifiedKFold`, 5-fold `StratifiedGroupKFold` (`corridor_cluster` spatial validation), hyperparameter search (`RandomizedSearchCV`), `CalibratedClassifierCV`, ROC-AUC, PR-AUC, and Brier score.
+- **Separate Accident Severity Model (`ml/training/train_severity.py`):** Predicts conditional crash outcome severity (`Minor`, `Serious`, `Fatal`) given impact/vehicle speed, lighting, heavy-vehicle & vulnerable-road-user involvement, and EMS response delay.
 
-## 2. Geospatial Geometry Extraction
-- **Curvature Index:** Combines cumulative bearing-change rate (deg/km), maximum turn angle, and polyline sinuosity (`path_length / chord_length`).
-- **Intersection Density:** Constructs a `networkx` spatial graph to count degree >= 3 junctions within a corridor radius.
+## 2. Real-Time Hazard Detection Pipeline (Image & Video)
+- **Image & Video Processing:** Validates extensions/sizes, strips EXIF/GPS metadata, samples survey video frames (`cv2.VideoCapture` / `torchvision.io.read_video`), and invokes Ultralytics/ONNX YOLO when weights exist (`ml/models/roadguard_yolo.pt`), falling back transparently to Non-AI morphological region-proposal triage with bounding boxes and severity tags.
 
-## 3. Explainable AI & Transparency
-- **Global:** Hold-out `permutation_importance` (F1-macro drop) + native estimator weights.
-- **Local:** Uses `shap` when installed, or deterministic neutral-baseline perturbation attribution, paired with missing-input lists and completeness %.
+## 3. Geospatial Hotspots & SafeRoute AI
+- **DBSCAN Spatial Clustering (`geospatial/hotspots.py`):** Haversine metric clustering (`eps_km`, `min_samples`), high-risk junction conflict index, and RFC 7946 GeoJSON export.
+- **SafeRoute AI (`intelligence/saferoute.py`):** Weighted `NetworkX` path optimization balancing travel time against infrastructure risk, weather exposure, historical incident exposure, and active hazards to generate **Fastest**, **Safest Available**, and **Balanced** routes.
 
-## 4. Multi-Criteria Prioritization Formula
-`Priority = 0.35 * Risk + 0.20 * Evidence + 0.20 * InfraDeficit + 0.15 * QuickWinFeasibility + 0.10 * DataConfidence`
+## 4. Explainable AI & Grounded RAG Copilot
+- **XAI (`ml/explainability/explainer.py`):** Global permutation importance + SHAP / exact analytical Linear Shapley log-odds attribution vs safe highway baseline, missingness reporting, and plain-language *"WHY is this road risky?"* summary.
+- **Copilot (`intelligence/copilot_rag.py`):** TF-IDF retrieval over live SQLite segments, hazards, tasks, and model reports (+ optional Groq/OpenAI synthesis over retrieved evidence only).

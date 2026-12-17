@@ -1,5 +1,5 @@
 """
-ROADGUARD AI (Version 1.0) — Relational Database Schema (SQLite DDL).
+ROADGUARD AI 2.0 — Relational Database Schema (SQLite DDL).
 
 Entities:
 1. users
@@ -10,6 +10,9 @@ Entities:
 6. road_images
 7. intervention_scenarios
 8. model_versions
+9. inspection_tasks (v2.0)
+10. accident_records (v2.0)
+11. schema_migrations (v2.0)
 """
 
 from __future__ import annotations
@@ -43,6 +46,8 @@ SCHEMA_STATEMENTS = [
         gradient_pct REAL,
         lighting_status TEXT NOT NULL DEFAULT 'Partial',
         signage_quality TEXT NOT NULL DEFAULT 'Fair',
+        drainage_quality TEXT NOT NULL DEFAULT 'Fair',
+        safety_barrier_status TEXT NOT NULL DEFAULT 'Partial',
         posted_speed_kmh INTEGER NOT NULL DEFAULT 60,
         traffic_density_level TEXT NOT NULL DEFAULT 'Moderate',
         historical_incident_count INTEGER NOT NULL DEFAULT 0,
@@ -164,7 +169,10 @@ SCHEMA_STATEMENTS = [
 
 
 def create_tables(conn: sqlite3.Connection) -> None:
-    """Create all tables and indexes idempotently."""
+    """Create all tables, run versioned migrations, and apply indexes idempotently."""
+    from database.migrations import run_migrations
+
     for stmt in SCHEMA_STATEMENTS:
         conn.execute(stmt)
+    run_migrations(conn)
     conn.commit()

@@ -1,10 +1,18 @@
 """
-ROADGUARD AI (Version 1.0) — Supervised ML Training, Cross-Validation & Serialization.
+ROADGUARD AI 2.0 — Supervised ML Training, Tuning, Calibration & Spatial CV Pipeline.
 
-Trains and benchmarks Logistic Regression, Random Forest, Gradient Boosting, and
-XGBoost using strict stratified train/test splitting, StratifiedKFold cross-validation,
-and leak-free scikit-learn pipelines. Saves model, preprocessing pipeline, feature
-schema, metadata, and evaluation artifacts via Joblib/JSON.
+Trains and benchmarks:
+- Logistic Regression (Baseline)
+- Random Forest
+- XGBoost
+- LightGBM (when installed) + HistGradientBoostingClassifier
+
+Evaluates with:
+- 5-Fold StratifiedKFold CV
+- 5-Fold StratifiedGroupKFold Spatial/Corridor CV (prevents geographic leakage)
+- Hyperparameter search on top tree/ensemble candidates
+- Isotonic/Sigmoid probability calibration (CalibratedClassifierCV)
+- Precision, Recall, F1, ROC-AUC, PR-AUC, Brier score & Confusion Matrix
 """
 
 from __future__ import annotations
@@ -17,9 +25,16 @@ from typing import Any, Dict, List
 import joblib
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier
+from sklearn.calibration import CalibratedClassifierCV
+from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
-from sklearn.model_selection import StratifiedKFold, cross_validate, train_test_split
+from sklearn.model_selection import (
+    RandomizedSearchCV,
+    StratifiedGroupKFold,
+    StratifiedKFold,
+    cross_validate,
+    train_test_split,
+)
 from sklearn.pipeline import Pipeline
 from xgboost import XGBClassifier
 
@@ -35,7 +50,55 @@ from ml.preprocessing.pipeline import build_preprocessor, extract_feature_names
 
 RISK_CLASSES: List[str] = ["Low", "Medium", "High"]
 LABEL_TO_INT: Dict[str, int] = {label: idx for idx, label in enumerate(RISK_CLASSES)}
-INT_TO_LABEL: Dict[int, str] = {idx: label for idx, label in enumerate(RISK_CLASSES)}
+
+
+def _build_candidate_models(random_state: int) -> Dict[str, Any]:
+    models: Dict[str, Any] = {
+        "LogisticRegression": LogisticRegression(
+            max_iter=1500,
+            class_weight="balanced",
+            random_state=random_state,
+        ),
+        "RandomForest": RandomForestClassifier(
+            n_estimators=260,
+            max_depth=12,
+            min_samples_leaf=3,
+            class_weight="balanced_subsample",
+            random_state=random_state,
+            n_jobs=1,
+        ),
+        "HistGradientBoosting": HistGradientBoostingClassifier(
+            max_iter=120,
+            learning_rate=0.07,
+            max_depth=5,
+            random_state=random_state,
+        ),
+        "XGBoost": XGBClassifier(
+            n_estimators=150,
+            learning_rate=0.07,
+            max_depth=4,
+            subsample=0.85,
+            colsample_bytree=0.85,
+            eval_metric="mlogloss",
+            random_state=random_state,
+            n_jobs=1,
+            nthread=1,
+        ),
+    }
+    try:
+        from lightgbm import LGBMClassifier  # type: ignore
+
+        models["LightGBM"] = LGBMClassifier(
+            n_estimators=220,
+            learning_rate=0.06,
+            num_leaves=31,
+            class_weight="balanced",
+            random_state=random_state,
+            verbose=-1,
+        )
+    except Exception:
+        pass
+    return models
 
 
 def train_and_evaluate_models(
@@ -43,15 +106,7 @@ def train_and_evaluate_models(
     models_dir: Path | None = None,
     random_state: int = 42,
 ) -> Dict[str, Any]:
-    """
-    Execute full ML training pipeline:
-    1. Validate and deduplicate input dataset before splitting.
-    2. Stratified train/test split (80/20).
-    3. 5-fold StratifiedKFold CV across 4 model families.
-    4. Select best model by test F1-macro (tie-breaker: CV F1-macro).
-    5. Compute global permutation importance on hold-out test set.
-    6. Persist model pipeline, standalone preprocessor, schema, metadata, and metrics.
-    """
+    """Train, tune, calibrate, spatially validate, and serialize ROADGUARD AI 2.0 risk model."""
     target_dir = models_dir or settings.ML_MODELS_DIR
     target_dir.mkdir(parents=True, exist_ok=True)
     save_sample_corridors()
@@ -74,53 +129,32 @@ def train_and_evaluate_models(
     cleaned_df = cleaned_df[cleaned_df["risk_tier"].isin(RISK_CLASSES)].copy()
     X = cleaned_df[ALL_INPUT_FEATURES].copy()
     y = cleaned_df["risk_tier"].map(LABEL_TO_INT).to_numpy()
+    groups = (
+        cleaned_df["corridor_cluster"].astype(str).to_numpy()
+        if "corridor_cluster" in cleaned_df.columns
+        else np.array([f"G-{i % 10}" for i in range(len(cleaned_df))])
+    )
 
     class_distribution = {
         label: int((cleaned_df["risk_tier"] == label).sum()) for label in RISK_CLASSES
     }
 
-    # Stratified train/test split AFTER deduplication
-    X_train, X_test, y_train, y_test = train_test_split(
-        X,
-        y,
+    # Stratified split after deduplication; retain group alignment for spatial CV check
+    idx_all = np.arange(len(X))
+    train_idx, test_idx = train_test_split(
+        idx_all,
         test_size=0.20,
         stratify=y,
         random_state=random_state,
     )
+    X_train, X_test = X.iloc[train_idx].copy(), X.iloc[test_idx].copy()
+    y_train, y_test = y[train_idx], y[test_idx]
+    groups_train = groups[train_idx]
 
-    candidates = {
-        "LogisticRegression": LogisticRegression(
-            max_iter=1200,
-            class_weight="balanced",
-            random_state=random_state,
-        ),
-        "RandomForest": RandomForestClassifier(
-            n_estimators=220,
-            max_depth=12,
-            min_samples_leaf=3,
-            class_weight="balanced_subsample",
-            random_state=random_state,
-            n_jobs=1,
-        ),
-        "GradientBoosting": GradientBoostingClassifier(
-            n_estimators=160,
-            learning_rate=0.07,
-            max_depth=4,
-            random_state=random_state,
-        ),
-        "XGBoost": XGBClassifier(
-            n_estimators=200,
-            learning_rate=0.07,
-            max_depth=5,
-            subsample=0.85,
-            colsample_bytree=0.85,
-            eval_metric="mlogloss",
-            random_state=random_state,
-            n_jobs=1,
-        ),
-    }
-
+    candidates = _build_candidate_models(random_state=random_state)
     cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=random_state)
+    spatial_cv = StratifiedGroupKFold(n_splits=5)
+
     comparison_results: Dict[str, Any] = {}
     trained_pipelines: Dict[str, Pipeline] = {}
 
@@ -139,20 +173,67 @@ def train_and_evaluate_models(
             scoring=["f1_macro", "precision_macro", "recall_macro", "accuracy"],
             n_jobs=1,
         )
-        pipe.fit(X_train, y_train)
-        y_pred = pipe.predict(X_test)
-        y_proba = pipe.predict_proba(X_test) if hasattr(pipe, "predict_proba") else None
+        spatial_scores = cross_validate(
+            pipe,
+            X_train,
+            y_train,
+            groups=groups_train,
+            cv=spatial_cv,
+            scoring=["f1_macro", "accuracy"],
+            n_jobs=1,
+        )
 
+        # Lightweight hyperparameter tuning for key models
+        if model_name == "LogisticRegression":
+            search = RandomizedSearchCV(
+                pipe,
+                param_distributions={"classifier__C": [0.2, 0.5, 1.0, 2.0, 5.0]},
+                n_iter=5,
+                cv=3,
+                scoring="f1_macro",
+                random_state=random_state,
+                n_jobs=1,
+            )
+            search.fit(X_train, y_train)
+            fitted_pipe = search.best_estimator_
+            best_params = search.best_params_
+        elif model_name == "RandomForest":
+            search = RandomizedSearchCV(
+                pipe,
+                param_distributions={
+                    "classifier__n_estimators": [200, 280],
+                    "classifier__max_depth": [10, 14, None],
+                    "classifier__min_samples_leaf": [2, 3, 5],
+                },
+                n_iter=4,
+                cv=3,
+                scoring="f1_macro",
+                random_state=random_state,
+                n_jobs=1,
+            )
+            search.fit(X_train, y_train)
+            fitted_pipe = search.best_estimator_
+            best_params = search.best_params_
+        else:
+            pipe.fit(X_train, y_train)
+            fitted_pipe = pipe
+            best_params = {}
+
+        y_pred = fitted_pipe.predict(X_test)
+        y_proba = fitted_pipe.predict_proba(X_test) if hasattr(fitted_pipe, "predict_proba") else None
         test_metrics = evaluate_classifier(y_test, y_pred, y_proba, RISK_CLASSES)
+
         comparison_results[model_name] = {
             "cv_f1_macro_mean": round(float(np.mean(cv_scores["test_f1_macro"])), 4),
             "cv_f1_macro_std": round(float(np.std(cv_scores["test_f1_macro"])), 4),
             "cv_accuracy_mean": round(float(np.mean(cv_scores["test_accuracy"])), 4),
+            "spatial_cv_f1_macro_mean": round(float(np.mean(spatial_scores["test_f1_macro"])), 4),
+            "spatial_cv_accuracy_mean": round(float(np.mean(spatial_scores["test_accuracy"])), 4),
+            "best_params": {k: str(v) for k, v in best_params.items()},
             "test_metrics": test_metrics,
         }
-        trained_pipelines[model_name] = pipe
+        trained_pipelines[model_name] = fitted_pipe
 
-    # Select best model based on hold-out test F1-macro and CV F1-macro
     best_model_name = max(
         comparison_results.keys(),
         key=lambda m: (
@@ -160,24 +241,38 @@ def train_and_evaluate_models(
             comparison_results[m]["cv_f1_macro_mean"],
         ),
     )
-    best_pipeline = trained_pipelines[best_model_name]
+    best_uncalibrated = trained_pipelines[best_model_name]
 
-    # Save standalone preprocessor & full best pipeline
-    fitted_preprocessor = best_pipeline.named_steps["preprocessor"]
+    # Calibrate selected pipeline and check whether calibration improves Brier score
+    calibrated_pipe = CalibratedClassifierCV(best_uncalibrated, method="sigmoid", cv=3)
+    calibrated_pipe.fit(X_train, y_train)
+    cal_pred = calibrated_pipe.predict(X_test)
+    cal_proba = calibrated_pipe.predict_proba(X_test)
+    cal_metrics = evaluate_classifier(y_test, cal_pred, cal_proba, RISK_CLASSES)
+
+    uncal_brier = comparison_results[best_model_name]["test_metrics"].get("brier_score_macro") or 1.0
+    cal_brier = cal_metrics.get("brier_score_macro") or 1.0
+    use_calibrated = (
+        cal_brier <= uncal_brier
+        and cal_metrics["f1_macro"] >= comparison_results[best_model_name]["test_metrics"]["f1_macro"] - 0.01
+    )
+
+    final_model = calibrated_pipe if use_calibrated else best_uncalibrated
+
+    fitted_preprocessor = best_uncalibrated.named_steps["preprocessor"]
     transformed_feature_names = extract_feature_names(fitted_preprocessor)
 
     model_path = target_dir / "roadguard_risk_model.joblib"
+    uncal_path = target_dir / "roadguard_risk_model_uncalibrated.joblib"
     preprocessor_path = target_dir / "roadguard_preprocessor.joblib"
     schema_path = target_dir / "feature_schema.json"
     metadata_path = target_dir / "model_metadata.json"
     eval_path = target_dir / "evaluation_results.json"
 
-    joblib.dump(best_pipeline, model_path)
+    joblib.dump(final_model, model_path)
+    joblib.dump(best_uncalibrated, uncal_path)
     joblib.dump(fitted_preprocessor, preprocessor_path)
-
-    # Save hold-out test split snapshot for permutation importance / explainability diagnostics
-    test_snapshot_path = target_dir / "test_split_sample.joblib"
-    joblib.dump({"X_test": X_test.reset_index(drop=True), "y_test": y_test}, test_snapshot_path)
+    joblib.dump({"X_test": X_test.reset_index(drop=True), "y_test": y_test}, target_dir / "test_split_sample.joblib")
 
     feature_schema = {
         "version": settings.APP_VERSION,
@@ -186,12 +281,7 @@ def train_and_evaluate_models(
         "classes": RISK_CLASSES,
         "label_mapping": LABEL_TO_INT,
         "categorical_domains": {
-            "road_category": [
-                "National Highway",
-                "State Highway",
-                "Major District Road",
-                "Village Road",
-            ],
+            "road_category": ["National Highway", "State Highway", "Major District Road", "Village Road"],
             "surface_condition": ["Good", "Fair", "Poor", "Damaged"],
             "lighting_status": ["Adequate", "Partial", "None"],
             "signage_quality": ["Good", "Fair", "Inadequate", "Missing"],
@@ -201,10 +291,13 @@ def train_and_evaluate_models(
     }
     schema_path.write_text(json.dumps(feature_schema, indent=2), encoding="utf-8")
 
-    model_version = f"rg-ml-v1.0-{best_model_name.lower()}"
+    model_version = f"rg-ml-v2.0-{best_model_name.lower()}"
     metadata = {
         "model_version": model_version,
         "selected_model": best_model_name,
+        "probability_calibrated": bool(use_calibrated),
+        "calibration_brier_uncalibrated": uncal_brier,
+        "calibration_brier_calibrated": cal_brier,
         "trained_at_utc": datetime.now(timezone.utc).isoformat(),
         "dataset_rows_total": validation_report.total_rows,
         "dataset_rows_valid": validation_report.valid_rows,
@@ -212,10 +305,12 @@ def train_and_evaluate_models(
         "train_size": int(len(X_train)),
         "test_size": int(len(X_test)),
         "class_distribution": class_distribution,
+        "lightgbm_installed": "LightGBM" in candidates,
         "is_synthetic_development_data": is_synthetic,
         "scientific_disclaimer": (
             "Trained on clearly labelled synthetic development data to validate ML pipeline "
-            "engineering. Do NOT interpret metrics as real-world crash prediction probabilities."
+            "engineering (tuning, calibration, PR-AUC, spatial CV). Do NOT interpret metrics as "
+            "real-world crash prediction probabilities."
             if is_synthetic
             else "Trained on externally supplied labelled road segment dataset."
         ),
@@ -226,7 +321,10 @@ def train_and_evaluate_models(
     evaluation_payload = {
         "model_version": model_version,
         "selected_model": best_model_name,
+        "probability_calibrated": bool(use_calibrated),
+        "calibrated_test_metrics": cal_metrics,
         "is_synthetic_development_data": is_synthetic,
+        "lightgbm_installed": "LightGBM" in candidates,
         "models": comparison_results,
     }
     eval_path.write_text(json.dumps(evaluation_payload, indent=2), encoding="utf-8")
@@ -234,6 +332,7 @@ def train_and_evaluate_models(
     return {
         "model_version": model_version,
         "selected_model": best_model_name,
+        "probability_calibrated": bool(use_calibrated),
         "model_path": str(model_path),
         "comparison": comparison_results,
         "class_distribution": class_distribution,
@@ -242,5 +341,4 @@ def train_and_evaluate_models(
 
 
 if __name__ == "__main__":
-    result = train_and_evaluate_models()
-    print(json.dumps(result, indent=2))
+    print(json.dumps(train_and_evaluate_models(), indent=2))

@@ -1,0 +1,35 @@
+{
+  "model_version": "rg-sev-v2.0-logisticregression",
+  "selected_model": "LogisticRegression",
+  "probability_calibrated": false,
+  "classes": [
+    "Minor",
+    "Serious",
+    "Fatal"
+  ],
+  "features": [
+    "road_category",
+    "weather_condition",
+    "lighting_condition",
+    "road_surface",
+    "posted_speed_kmh",
+    "vehicle_speed_kmh",
+    "curvature_index",
+    "visibility_m",
+    "vehicles_involved",
+    "heavy_vehicle_involved",
+    "vulnerable_road_user_involved",
+    "junction_proximity",
+    "emergency_response_delay_min"
+  ],
+  "train_size": 1280,
+  "test_size": 320,
+  "class_distribution": {
+    "Minor": 285,
+    "Serious": 759,
+    "Fatal": 556
+  },
+  "is_synthetic_development_data": true,
+  "trained_at_utc": "2026-12-17T13:38:47.447192+00:00",
+  "scientific_disclaimer": "Estimates conditional crash outcome severity (Minor/Serious/Fatal) given collision context. Distinct from crash likelihood; trained on synthetic development benchmark data."
+}

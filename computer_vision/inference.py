@@ -1,5 +1,5 @@
 """
-ROADGUARD AI (Version 1.0) — Computer Vision Inference Pipeline Coordinator.
+ROADGUARD AI 2.0 — Computer Vision Image & Video Inference Coordinator.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from computer_vision.preprocessing import (
     preprocess_for_analysis,
     validate_and_sanitize_image,
 )
+from computer_vision.video_processor import analyze_road_video
 
 
 def inspect_road_image(
@@ -20,7 +21,7 @@ def inspect_road_image(
     filename: str,
     include_base64_overlay: bool = True,
 ) -> Dict[str, Any]:
-    """Validate, strip EXIF, preprocess, and run visual inspection on a road image."""
+    """Validate, strip EXIF, preprocess, and run hazard detection/triage on a road image."""
     clean_rgb, sanitized_png_bytes = validate_and_sanitize_image(file_bytes, filename)
     arr_norm = preprocess_for_analysis(clean_rgb)
 
@@ -36,3 +37,12 @@ def inspect_road_image(
     result["sanitized_size_bytes"] = len(sanitized_png_bytes)
     result["exif_stripped"] = True
     return result
+
+
+def inspect_road_video(
+    file_bytes: bytes,
+    filename: str,
+    max_frames: int = 6,
+) -> Dict[str, Any]:
+    """Validate, extract sampled frames, and run hazard detection across road survey video."""
+    return analyze_road_video(file_bytes=file_bytes, filename=filename, max_frames=max_frames)

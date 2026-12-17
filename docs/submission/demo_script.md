@@ -1,14 +1,8 @@
-# ROADGUARD AI (Version 1.0) — Two-Minute Demonstration Video Script
+# ROADGUARD AI 2.0 — Two-Minute Live Demonstration Script
 
-- **0:00–0:15 | Introduction (Landing Page):**  
-  "Welcome to **ROADGUARD AI, Version 1.0**—an explainable, preventive road-infrastructure safety platform built for Safer Speeds on Rural Roads and Highways. Instead of waiting for accidents to accumulate, ROADGUARD AI helps engineers *Predict, Explain, Prioritize, and Prevent*."
-- **0:15–0:35 | Geospatial Digital Twin:**  
-  "In the **Geospatial Digital Twin**, we inspect rural and highway corridors like `RG-NH48-001` (Shiradi Ghat Curve Cluster). ROADGUARD AI computes curvature and sinuosity from geometry, fuses Open-Meteo rainfall/visibility context, and tracks data completeness and provenance."
-- **0:35–0:55 | Hybrid Risk & Explainability:**  
-  "Opening **AI Risk Prediction**, we compare the transparent rule-based index with our supervised ML benchmark and inspect the **Explainable AI panel**—showing exact contributing risk drivers, missing attributes, and explicit model limitations."
-- **0:55–1:15 | Speed Advisory & Computer Vision Lab:**  
-  "In **Intelligent Speed Advisory**, drivers and planners see non-binding cautionary speed margins for curves and heavy rain. In **Computer Vision Lab**, uploaded photos automatically strip EXIF GPS metadata and run honest visual triage requiring human confirmation before saving a report."
-- **1:15–1:40 | What-If Intervention Simulator & Authority Queue:**  
-  "In the **Intervention Simulator**, an engineer tests adding chevron signage, lighting, and speed-management measures—seeing before-and-after sensitivity, cost tier, and feasibility. Then the **Authority Intelligence Center** ranks corridors using multi-criteria evidence."
-- **1:40–2:00 | Closing Value Proposition:**  
-  "Modular, auditable, and scientifically honest, **ROADGUARD AI v1.0** equips road authorities to target high-risk rural corridors before lives are lost. Thank you."
+- **0:00–0:18 | Executive Overview:** Open Page 1 showing live KPI cards (monitored corridors, high-risk segments, verified hazards, pending inspections) and priority queue.
+- **0:18–0:40 | Accident Hotspot Map & Weather Intelligence:** Switch to Page 3 (DBSCAN hotspot clustering + PyDeck heatmap + GeoJSON export) and Page 2 (Open-Meteo current vs 24h forecast weather risk + contextual speed advisory).
+- **0:40–1:00 | SafeRoute AI:** Open Page 5, pick origin `Bengaluru (City Hub)` -> `Sakleshpur (NH-75)` (`Two-Wheeler`), and compare **Fastest**, **Safest Available**, and **Balanced** safety scores & explanations.
+- **1:00–1:20 | Predictive Risk, Severity & XAI:** Show Page 6 (*"WHY is this road risky?"* Shapley breakdown + missingness %) and Page 7 (separate **Accident Severity** prediction).
+- **1:20–1:40 | AI Safety Copilot & CV Lab:** Click a quick prompt on Page 8 (RAG Copilot citing live DB IDs) and show Page 4 (image/video hazard detection lab).
+- **1:40–2:00 | Smart Simulator & Authority Action Center:** Simulate streetlights + signage + drainage on `RG-NH48-001` (Page 9), assign an inspection task (Page 10), and download the executive briefing (Page 11).

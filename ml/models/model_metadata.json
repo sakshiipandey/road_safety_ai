@@ -1,7 +1,10 @@
 {
-  "model_version": "rg-ml-v1.0-logisticregression",
+  "model_version": "rg-ml-v2.0-logisticregression",
   "selected_model": "LogisticRegression",
-  "trained_at_utc": "2026-12-17T07:52:12.447725+00:00",
+  "probability_calibrated": false,
+  "calibration_brier_uncalibrated": 0.078,
+  "calibration_brier_calibrated": 0.0939,
+  "trained_at_utc": "2026-12-17T13:38:07.347028+00:00",
   "dataset_rows_total": 1500,
   "dataset_rows_valid": 1500,
   "duplicates_removed": 0,
@@ -12,8 +15,9 @@
     "Medium": 787,
     "High": 446
   },
+  "lightgbm_installed": false,
   "is_synthetic_development_data": true,
-  "scientific_disclaimer": "Trained on clearly labelled synthetic development data to validate ML pipeline engineering. Do NOT interpret metrics as real-world crash prediction probabilities.",
+  "scientific_disclaimer": "Trained on clearly labelled synthetic development data to validate ML pipeline engineering (tuning, calibration, PR-AUC, spatial CV). Do NOT interpret metrics as real-world crash prediction probabilities.",
   "validation_report": {
     "total_rows": 1500,
     "valid_rows": 1500,
@@ -97,6 +101,10 @@
         "missing_pct": 0.0
       },
       "is_synthetic_development_data": {
+        "missing_count": 0,
+        "missing_pct": 0.0
+      },
+      "corridor_cluster": {
         "missing_count": 0,
         "missing_pct": 0.0
       }

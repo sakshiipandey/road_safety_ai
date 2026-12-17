@@ -1,8 +1,8 @@
 {
   "metadata": {
     "name": "ROADGUARD AI Sample Rural & Highway Corridor Dataset",
-    "version": "1.0.0",
-    "generated_at": "2026-12-17T07:50:36.870397+00:00",
+    "version": "2.0.0",
+    "generated_at": "2026-12-17T13:35:40.861404+00:00",
     "disclaimer": "Representative rural road and highway segments for offline digital-twin demonstration. Live OpenStreetMap queries should be preferred when online."
   },
   "segments": [

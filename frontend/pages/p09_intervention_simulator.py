@@ -1,4 +1,4 @@
-"""Page 7: What-If Road Safety Intervention Simulator."""
+"""Page 9: Smart What-If Road Safety Intervention Simulator."""
 
 from __future__ import annotations
 
@@ -15,14 +15,14 @@ from intelligence.intervention_simulator import INTERVENTION_CATALOG
 
 
 def render() -> None:
-    st.markdown("## What-If Road Safety Intervention Simulator")
+    st.markdown("## Smart Road Safety Intervention Simulator")
     st.caption(
-        "Test hypothetical infrastructure and speed-management interventions on real corridor segments and inspect model sensitivity."
+        "Simulate streetlights, pothole repairs, signage, resurfacing, speed calming, drainage, and safety barriers."
     )
 
     segments = road_service.list_road_segments_enriched()
     if not segments:
-        st.info("No road segments loaded.")
+        st.info("No road segments available.")
         return
 
     selected_id = st.selectbox(
@@ -35,14 +35,14 @@ def render() -> None:
     )
     seg = next(s for s in segments if s["segment_id"] == selected_id)
 
-    st.markdown("### Select Hypothetical Interventions")
+    st.markdown("### Select Hypothetical Interventions (7 Engineering & Operational Levers)")
     selected_keys = []
     cols = st.columns(2)
     for idx, (key, info) in enumerate(INTERVENTION_CATALOG.items()):
         with cols[idx % 2]:
             if st.checkbox(
-                f"{info['label']} (Cost: {info['cost_category']} | {info['feasibility']})",
-                key=f"sim_{key}",
+                f"{info['label']} ({info['cost_range_inr_lakhs']} | {info['feasibility']})",
+                key=f"sim_v2_{key}",
             ):
                 selected_keys.append(key)
 
@@ -54,7 +54,7 @@ def render() -> None:
         disabled=not can_save,
     )
 
-    if st.button("Run Intervention Simulation", use_container_width=True):
+    if st.button("Run Smart Intervention Simulation", use_container_width=True):
         res = road_service.run_intervention_simulation(
             baseline_features=seg,
             selected_interventions=selected_keys,
@@ -62,7 +62,6 @@ def render() -> None:
             save_scenario=save_scenario and can_save,
             user_id=user["id"] if user else None,
         )
-
         base = res["baseline_assessment"]
         sim = res["simulated_assessment"]
 
@@ -71,7 +70,7 @@ def render() -> None:
             st.markdown(
                 f"""
                 <div class="rg-panel">
-                    <h4>Baseline Assessment</h4>
+                    <h4>Existing Risk Index</h4>
                     {risk_badge_html(base['risk_tier'])}
                     <p style="margin-top:0.5rem;">Score: <strong>{base['assessment_score']} / 100</strong></p>
                 </div>
@@ -82,10 +81,10 @@ def render() -> None:
             st.markdown(
                 f"""
                 <div class="rg-panel">
-                    <h4>Simulated Post-Intervention</h4>
+                    <h4>Modified Risk Index (Hypothetical)</h4>
                     {risk_badge_html(sim['risk_tier'])}
                     <p style="margin-top:0.5rem;">Score: <strong>{sim['assessment_score']} / 100</strong>
-                    (Delta: <strong>{res['score_delta']:+.1f}</strong>)</p>
+                    (Delta: <strong>{res['score_delta']:+.1f}</strong> | -{res['expected_risk_index_reduction_pct']}%)</p>
                 </div>
                 """,
                 unsafe_allow_html=True,
@@ -94,8 +93,8 @@ def render() -> None:
             st.markdown(
                 f"""
                 <div class="rg-panel">
-                    <h4>Cost &amp; Feasibility</h4>
-                    <p><strong>Cost Tier:</strong> {res['estimated_cost_category']}<br/>
+                    <h4>Cost Range &amp; Feasibility</h4>
+                    <p><strong>Cost Range:</strong> {res['estimated_cost_range']}<br/>
                     <strong>Feasibility:</strong> {res['implementation_feasibility']}</p>
                 </div>
                 """,
@@ -110,25 +109,24 @@ def render() -> None:
         )
 
         if res["changed_factors"]:
-            st.markdown("#### Changed Contributing Factors")
+            st.markdown("#### Factor-by-Factor Sensitivity Breakdown")
             st.dataframe(pd.DataFrame(res["changed_factors"]), use_container_width=True, hide_index=True)
 
         if res["ml_sensitivity"]:
             ml_s = res["ml_sensitivity"]
             st.info(
-                f"**ML Scenario Sensitivity:** High-risk probability shifted from "
-                f"`{ml_s['before_high_prob']}` ({ml_s['before_tier']}) to "
-                f"`{ml_s['after_high_prob']}` ({ml_s['after_tier']}). ({ml_s['note']})"
+                f"**ML Scenario Sensitivity:** High-risk probability shifted from `{ml_s['before_high_prob']}` ({ml_s['before_tier']}) "
+                f"to `{ml_s['after_high_prob']}` ({ml_s['after_tier']}). ({ml_s['note']})"
             )
 
         if res["selected_interventions"]:
-            st.markdown("#### Documented Simulation Assumptions")
+            st.markdown("#### Stated Engineering Assumptions")
             for item in res["selected_interventions"]:
-                st.write(f"- **{item['label']}**: {item['assumption']}")
+                st.write(f"- **{item['label']}** ({item['cost_range_inr_lakhs']}): {item['assumption']}")
 
         render_disclaimer(res["disclaimer"])
     else:
         render_disclaimer(
-            "Hypothetical Scenario Notice: All outputs are model-based scenario sensitivity estimates, "
-            "not causally validated accident reduction guarantees."
+            "Hypothetical Scenario Notice: All simulated reductions are model-based sensitivity estimates under stated "
+            "assumptions—not proven real-world crash reductions."
         )

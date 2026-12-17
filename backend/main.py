@@ -1,5 +1,5 @@
 """
-ROADGUARD AI (Version 1.0) — FastAPI Application Entrypoint.
+ROADGUARD AI 2.0 — FastAPI Application Entrypoint.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from config import settings
 from database.connection import get_db
 from database.init_db import init_database
 from ml.inference.predictor import MLRiskPredictor
+from ml.inference.severity_predictor import SeverityPredictor
 
 settings.LOG_DIR.mkdir(parents=True, exist_ok=True)
 logging.basicConfig(
@@ -32,7 +33,7 @@ logger = logging.getLogger("roadguard.api")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_database()
-    logger.info("ROADGUARD AI v%s API started.", settings.APP_VERSION)
+    logger.info("%s v%s API started.", settings.APP_NAME, settings.APP_VERSION)
     yield
 
 
@@ -74,6 +75,7 @@ def health_check():
         logger.error("Health check DB error: %s", exc)
 
     predictor = MLRiskPredictor()
+    sev_predictor = SeverityPredictor()
     return {
         "status": "healthy" if db_ok else "degraded",
         "app": settings.APP_NAME,
@@ -81,6 +83,7 @@ def health_check():
         "database_connected": db_ok,
         "segments_loaded": segment_count,
         "ml_model_ready": predictor.is_ready,
+        "severity_model_ready": sev_predictor.is_ready,
     }
 
 

@@ -1,5 +1,5 @@
 """
-ROADGUARD AI (Version 1.0) — Backend Domain & Persistence Service Layer.
+ROADGUARD AI 2.0 — Backend Domain & Persistence Service Layer.
 """
 
 from __future__ import annotations
@@ -13,13 +13,22 @@ from typing import Any, Dict, List, Optional
 from config import settings
 from database.connection import get_db
 from database.init_db import hash_password, verify_password
+from geospatial.hotspots import (
+    detect_accident_hotspots_dbscan,
+    export_corridor_geojson,
+    identify_high_risk_junctions,
+)
 from geospatial.road_network import build_digital_twin_records
 from integrations.open_meteo import fetch_weather_for_location
 from integrations.openstreetmap import fetch_osm_road_segments
+from intelligence.copilot_rag import RoadSafetyCopilotRAG
 from intelligence.intervention_simulator import InterventionSimulator
 from intelligence.prioritization import ActionPrioritizationEngine
 from intelligence.risk_engine import HybridRiskEngine
+from intelligence.saferoute import SafeRouteEngine
 from intelligence.speed_advisory import SpeedAdvisoryEngine
+from intelligence.weather_risk import WeatherRiskEngine
+from ml.inference.severity_predictor import SeverityPredictor
 
 
 def _now_iso() -> str:
@@ -27,7 +36,6 @@ def _now_iso() -> str:
 
 
 def register_user(username: str, email: str, full_name: str, password: str) -> Dict[str, Any]:
-    """Create a new public user account with bcrypt password hashing."""
     with get_db() as conn:
         existing = conn.execute(
             "SELECT id FROM users WHERE username = ? OR email = ?",
@@ -43,16 +51,14 @@ def register_user(username: str, email: str, full_name: str, password: str) -> D
             """,
             (username, email, full_name, hash_password(password), now),
         )
-        user_id = cur.lastrowid
         row = conn.execute(
             "SELECT id, username, email, full_name, role, is_active, created_at FROM users WHERE id = ?",
-            (user_id,),
+            (cur.lastrowid,),
         ).fetchone()
     return dict(row)
 
 
 def authenticate_user(username: str, password: str) -> Optional[Dict[str, Any]]:
-    """Verify user credentials and return safe user dict without password_hash."""
     with get_db() as conn:
         row = conn.execute(
             "SELECT * FROM users WHERE (username = ? OR email = ?) AND is_active = 1",
@@ -66,7 +72,6 @@ def authenticate_user(username: str, password: str) -> Optional[Dict[str, Any]]:
 
 
 def list_road_segments_enriched() -> List[Dict[str, Any]]:
-    """Load road segments, latest weather, and hazards, returning digital-twin enriched records."""
     with get_db() as conn:
         seg_rows = [dict(r) for r in conn.execute("SELECT * FROM road_segments ORDER BY id").fetchall()]
         haz_rows = [dict(r) for r in conn.execute("SELECT * FROM hazard_reports ORDER BY id DESC").fetchall()]
@@ -125,10 +130,10 @@ def create_road_segment(data: Dict[str, Any]) -> Dict[str, Any]:
             INSERT INTO road_segments (
                 segment_id, name, region, road_category, surface_condition,
                 road_width_m, curvature_index, intersection_density, gradient_pct,
-                lighting_status, signage_quality, posted_speed_kmh,
-                traffic_density_level, historical_incident_count,
+                lighting_status, signage_quality, drainage_quality, safety_barrier_status,
+                posted_speed_kmh, traffic_density_level, historical_incident_count,
                 latitude, longitude, geometry_json, data_source, collected_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'api_submission', ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'api_submission', ?)
             """,
             (
                 data["segment_id"],
@@ -142,6 +147,8 @@ def create_road_segment(data: Dict[str, Any]) -> Dict[str, Any]:
                 data.get("gradient_pct"),
                 data["lighting_status"],
                 data["signage_quality"],
+                data.get("drainage_quality", "Fair"),
+                data.get("safety_barrier_status", "Partial"),
                 data["posted_speed_kmh"],
                 data["traffic_density_level"],
                 data["historical_incident_count"],
@@ -155,7 +162,6 @@ def create_road_segment(data: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def sync_osm_segments(lat: float, lon: float, radius_m: int = 2500) -> Dict[str, Any]:
-    """Fetch OSM segments around coordinate and upsert into local database."""
     osm_res = fetch_osm_road_segments(lat=lat, lon=lon, radius_m=radius_m)
     weather = fetch_weather_for_location(lat=lat, lon=lon)
     inserted = 0
@@ -268,9 +274,21 @@ def run_risk_assessment(payload: Dict[str, Any], persist: bool = True) -> Dict[s
     return result
 
 
+def run_severity_prediction(payload: Dict[str, Any]) -> Dict[str, Any]:
+    return SeverityPredictor().predict(payload)
+
+
 def run_speed_advisory(payload: Dict[str, Any]) -> Dict[str, Any]:
-    engine = SpeedAdvisoryEngine()
-    return engine.generate_advisory(**payload)
+    return SpeedAdvisoryEngine().generate_advisory(**payload)
+
+
+def run_weather_risk_assessment(segment_id: str) -> Dict[str, Any]:
+    seg = get_segment_detail(segment_id)
+    if not seg:
+        raise ValueError(f"Segment '{segment_id}' not found.")
+    weather = fetch_weather_for_location(lat=seg["latitude"], lon=seg["longitude"])
+    exposure = WeatherRiskEngine().assess_weather_exposure(seg, weather)
+    return {"weather": weather, "weather_risk": exposure}
 
 
 def run_intervention_simulation(
@@ -319,8 +337,157 @@ def run_intervention_simulation(
 
 def get_prioritized_actions() -> List[Dict[str, Any]]:
     segments = list_road_segments_enriched()
-    engine = ActionPrioritizationEngine()
-    return engine.rank_segments(segments)
+    return ActionPrioritizationEngine().rank_segments(segments)
+
+
+def recommend_safe_routes(
+    origin: str,
+    destination: str,
+    travel_mode: str = "Car / SUV",
+    risk_weights: Optional[Dict[str, float]] = None,
+) -> Dict[str, Any]:
+    segments = list_road_segments_enriched()
+    hazards = list_hazard_reports()
+    engine = SafeRouteEngine(segments=segments, hazards=hazards)
+    return engine.recommend_routes(
+        origin=origin,
+        destination=destination,
+        travel_mode=travel_mode,
+        risk_weights=risk_weights,
+    )
+
+
+def query_safety_copilot(query: str) -> Dict[str, Any]:
+    segments = list_road_segments_enriched()
+    hazards = list_hazard_reports()
+    tasks = list_inspection_tasks()
+    accidents = list_accident_records()
+    copilot = RoadSafetyCopilotRAG(
+        segments=segments,
+        hazards=hazards,
+        inspection_tasks=tasks,
+        accident_records=accidents,
+    )
+    return copilot.answer(query)
+
+
+def list_accident_records(severity_filter: Optional[str] = None) -> List[Dict[str, Any]]:
+    with get_db() as conn:
+        if severity_filter and severity_filter != "All":
+            rows = conn.execute(
+                "SELECT * FROM accident_records WHERE severity = ? ORDER BY occurred_at DESC",
+                (severity_filter,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM accident_records ORDER BY occurred_at DESC"
+            ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_geospatial_hotspots(eps_km: float = 1.5, min_samples: int = 2) -> Dict[str, Any]:
+    segments = list_road_segments_enriched()
+    hazards = list_hazard_reports()
+    accidents = list_accident_records()
+    cluster_res = detect_accident_hotspots_dbscan(accidents, eps_km=eps_km, min_samples=min_samples)
+    junctions = identify_high_risk_junctions(segments, hazards=hazards)
+    geojson = export_corridor_geojson(segments, hazards=hazards, hotspots=cluster_res["hotspots"])
+    return {
+        "dbscan": cluster_res,
+        "high_risk_junctions": junctions,
+        "geojson": geojson,
+    }
+
+
+def list_inspection_tasks(status_filter: Optional[str] = None) -> List[Dict[str, Any]]:
+    with get_db() as conn:
+        if status_filter and status_filter != "All":
+            rows = conn.execute(
+                "SELECT * FROM inspection_tasks WHERE status = ? ORDER BY id DESC",
+                (status_filter,),
+            ).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM inspection_tasks ORDER BY id DESC").fetchall()
+    return [dict(r) for r in rows]
+
+
+def create_inspection_task(
+    payload: Dict[str, Any],
+    assigned_by_user_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    now = _now_iso()
+    with get_db() as conn:
+        seg_ok = conn.execute(
+            "SELECT 1 FROM road_segments WHERE segment_id = ?",
+            (payload["segment_id"],),
+        ).fetchone()
+        if not seg_ok:
+            raise ValueError(f"Road segment '{payload['segment_id']}' not found.")
+        cur = conn.execute(
+            """
+            INSERT INTO inspection_tasks (
+                segment_id, title, priority_category, assigned_to,
+                assigned_by_user_id, status, due_date, notes, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?)
+            """,
+            (
+                payload["segment_id"],
+                payload["title"],
+                payload["priority_category"],
+                payload.get("assigned_to", "District Safety Unit"),
+                assigned_by_user_id,
+                payload.get("due_date"),
+                payload.get("notes"),
+                now,
+                now,
+            ),
+        )
+        row = conn.execute("SELECT * FROM inspection_tasks WHERE id = ?", (cur.lastrowid,)).fetchone()
+    return dict(row)
+
+
+def update_inspection_task(
+    task_id: int,
+    status: str,
+    assigned_to: Optional[str] = None,
+    notes: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    now = _now_iso()
+    with get_db() as conn:
+        existing = conn.execute("SELECT * FROM inspection_tasks WHERE id = ?", (task_id,)).fetchone()
+        if not existing:
+            return None
+        new_assignee = assigned_to if assigned_to is not None else existing["assigned_to"]
+        new_notes = notes if notes is not None else existing["notes"]
+        conn.execute(
+            """
+            UPDATE inspection_tasks
+            SET status = ?, assigned_to = ?, notes = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (status, new_assignee, new_notes, now, task_id),
+        )
+        row = conn.execute("SELECT * FROM inspection_tasks WHERE id = ?", (task_id,)).fetchone()
+    return dict(row)
+
+
+def export_reports_bundle(fmt: str = "markdown") -> str:
+    ranked = get_prioritized_actions()
+    hazards = list_hazard_reports()
+    tasks = list_inspection_tasks()
+    if fmt == "csv":
+        return ActionPrioritizationEngine.export_priority_csv(ranked)
+    if fmt == "json":
+        return json.dumps(
+            {
+                "generated_at_utc": _now_iso(),
+                "priority_queue": ranked,
+                "hazards": hazards,
+                "inspection_tasks": tasks,
+            },
+            indent=2,
+        )
+    return ActionPrioritizationEngine.export_executive_markdown(ranked, hazards, tasks)
 
 
 def list_hazard_reports(status_filter: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -437,7 +604,6 @@ def save_analyzed_road_image(
     user_id: Optional[int] = None,
     confirmed_class: Optional[str] = None,
 ) -> int:
-    """Persist sanitized (EXIF-stripped) road image and visual triage metadata."""
     settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     safe_name = f"{uuid.uuid4().hex}_{Path(filename).stem[:32]}.png"
     target_path = settings.UPLOAD_DIR / safe_name

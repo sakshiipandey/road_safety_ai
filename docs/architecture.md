@@ -1,31 +1,23 @@
-# ROADGUARD AI (Version 1.0) — System Architecture
+# ROADGUARD AI 2.0 — System Architecture
 
-## Layered Modular Design
+```mermaid
+flowchart TB
+    UI["Streamlit Smart Government Command Center (11 Pages)\nExecutive Overview | Live Intelligence | Hotspot Map | CV Lab | SafeRoute AI | Risk & Severity | Copilot | Simulator | Authority Center | Reports"]
+    API["FastAPI REST API (/api/v1/* & /health)\nHS256 JWT Auth | Bcrypt | RBAC | Rate Limiter | Pydantic Validation"]
+    subgraph Engines["Six+ Intelligence & Analytics Engines"]
+        E1["Hybrid Risk & Severity ML\nRule Engine + Calibrated ML"]
+        E2["Geospatial Intelligence\nOSM + DBSCAN Hotspots + GeoJSON"]
+        E3["Computer Vision Lab\nYOLO/ONNX + Video Frame Extraction"]
+        E4["Explainable AI\nSHAP / Exact Linear Shapley + Permutation"]
+        E5["SafeRoute AI\nRisk-Weighted NetworkX Routing"]
+        E6["AI Safety Copilot\nTF-IDF Grounded RAG + Optional LLM"]
+        E7["Smart Simulator & Prioritization\n7 Levers + Inspection Task Queue"]
+    end
+    DB[("SQLite Relational Database\n11 Tables incl. schema_migrations, inspection_tasks, accident_records")]
 
-```text
-+-------------------------------------------------------------------+
-|  Streamlit Smart-City Command Center (app.py + frontend/pages/*)  |
-|  10 Pages | Custom Navy/Cyan CSS | Plotly | PyDeck Digital Twin   |
-+---------------------------------+---------------------------------+
-                                  |
-         +------------------------+------------------------+
-         v                                                 v
-+-------------------------------+       +---------------------------+
-| FastAPI REST API              |       | Six Intelligence Engines  |
-| - JWT HS256 Auth & RBAC       |       | 1. Hybrid Risk Engine     |
-| - Pydantic Validation         | <---> | 2. Geospatial Twin        |
-| - Sliding-Window Rate Limiter |       | 3. CV Visual Triage       |
-| - EXIF-Stripped Image Upload  |       | 4. XAI & Transparency     |
-+---------------+---------------+       | 5. Intervention Simulator |
-                |                       | 6. Action Prioritization  |
-                v                       +-------------+-------------+
-+-------------------------------+                     |
-| SQLite Relational Database    | <-------------------+
-| 8 Normalized Tables + FKs     |
-+-------------------------------+
+    UI --> API
+    UI --> Engines
+    API --> Engines
+    API --> DB
+    Engines --> DB
 ```
-
-## Key Architectural Decisions
-1. **Offline Resilience + Live Enrichment:** Sample rural and highway corridors ship locally, while OpenStreetMap Overpass and Open-Meteo APIs enrich corridors dynamically with disk caching (`data/raw/`).
-2. **Leak-Free ML Pipelines:** Feature engineering (`RoadFeatureEngineer`) and imputation/encoding/scaling (`ColumnTransformer`) sit inside `sklearn.pipeline.Pipeline` serialized via `joblib`.
-3. **Privacy-By-Design Reporting:** Uploaded photos are decoded, re-encoded to strip EXIF/GPS tags, and never require public users to disclose personal contact details.

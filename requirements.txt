@@ -1,4 +1,4 @@
-# ROADGUARD AI (Version 1.0) — Python Dependencies
+# ROADGUARD AI 2.0 — Python Dependencies
 
 # Web & API Backend
 fastapi>=0.115.0
@@ -28,6 +28,7 @@ pandas>=2.2.0
 scipy>=1.14.0
 scikit-learn>=1.5.0
 xgboost>=2.1.0
+lightgbm>=4.5.0
 joblib>=1.4.0
 shap>=0.46.0
 
@@ -37,11 +38,19 @@ networkx>=3.3
 geopandas>=1.0.0
 osmnx>=1.9.4
 
-# Computer Vision
+# Computer Vision (Image & Video)
 pillow>=10.4.0
 opencv-python-headless>=4.10.0
 torch>=2.3.0
 torchvision>=0.18.0
+ultralytics>=8.3.0
+onnxruntime>=1.19.0
+
+# RAG Copilot & Optional LLM Synthesis
+chromadb>=0.5.0
+sentence-transformers>=3.0.0
+groq>=0.11.0
+openai>=1.50.0
 
 # Testing
 pytest>=8.3.0

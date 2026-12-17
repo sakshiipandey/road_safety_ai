@@ -524,7 +524,125 @@ def generate_synthetic_dev_dataset(
         mask = rng.random(n_samples) < rate
         df.loc[mask, col] = np.nan
 
+    # Assign spatial corridor cluster IDs for StratifiedGroupKFold geographic validation
+    df["corridor_cluster"] = [
+        f"CORR-{(idx % 12) + 1:02d}" for idx in range(n_samples)
+    ]
+
     out = output_path or (settings.PROCESSED_DATA_DIR / "synthetic_dev_road_segments.csv")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(out, index=False)
+    return df
+
+
+def generate_synthetic_severity_dataset(
+    n_samples: int = 1600,
+    seed: int = 99,
+    output_path: Path | None = None,
+) -> pd.DataFrame:
+    """
+    Generate a clearly labelled synthetic development dataset for Accident Severity
+    classification (`Minor`, `Serious`, `Fatal`).
+
+    IMPORTANT: Models crash outcome severity given an incident context — distinct
+    from crash occurrence likelihood. Synthetic benchmark only.
+    """
+    rng = np.random.default_rng(seed)
+
+    road_categories = rng.choice(
+        ["National Highway", "State Highway", "Major District Road", "Village Road"],
+        size=n_samples,
+        p=[0.32, 0.30, 0.22, 0.16],
+    )
+    weather_conditions = rng.choice(
+        ["Clear", "Cloudy", "Light Rain", "Heavy Rain", "Fog"],
+        size=n_samples,
+        p=[0.40, 0.20, 0.16, 0.14, 0.10],
+    )
+    lighting_conditions = rng.choice(
+        ["Daylight", "Dawn/Dusk", "Dark - Lit", "Dark - Unlit"],
+        size=n_samples,
+        p=[0.46, 0.14, 0.16, 0.24],
+    )
+    road_surface = rng.choice(
+        ["Dry", "Wet", "Damaged", "Flooded"],
+        size=n_samples,
+        p=[0.52, 0.26, 0.14, 0.08],
+    )
+
+    posted_speed = np.where(
+        road_categories == "National Highway",
+        85,
+        np.where(road_categories == "State Highway", 70, np.where(road_categories == "Major District Road", 55, 40)),
+    )
+    vehicle_speed = np.round(
+        np.clip(posted_speed + rng.normal(6.0, 16.0, size=n_samples), 20.0, 135.0), 1
+    )
+    curvature = np.round(rng.beta(2.0, 3.0, size=n_samples), 3)
+    visibility = np.round(
+        np.where(
+            weather_conditions == "Fog",
+            rng.uniform(70.0, 400.0, size=n_samples),
+            np.where(weather_conditions == "Heavy Rain", rng.uniform(180.0, 900.0, size=n_samples), rng.uniform(1500.0, 10000.0, size=n_samples)),
+        ),
+        0,
+    )
+    vehicles_involved = rng.choice([1, 2, 3, 4], size=n_samples, p=[0.28, 0.52, 0.15, 0.05])
+    heavy_vehicle = rng.choice([0, 1], size=n_samples, p=[0.70, 0.30])
+    vulnerable_user = rng.choice([0, 1], size=n_samples, p=[0.65, 0.35])
+    junction_proximity = rng.choice([0, 1], size=n_samples, p=[0.62, 0.38])
+    ems_delay_min = np.round(
+        np.clip(
+            rng.gamma(3.0, 6.5, size=n_samples)
+            + np.where(road_categories == "Village Road", 10.0, 0.0),
+            4.0,
+            65.0,
+        ),
+        1,
+    )
+
+    # Physics-informed kinetic & survivability severity latent score
+    kinetic_energy_proxy = ((vehicle_speed / 60.0) ** 2) * 14.0
+    latent = (
+        kinetic_energy_proxy
+        + np.where(lighting_conditions == "Dark - Unlit", 11.0, np.where(lighting_conditions == "Dawn/Dusk", 5.0, 0.0))
+        + np.where(heavy_vehicle == 1, 10.5, 0.0)
+        + np.where(vulnerable_user == 1, 11.5, 0.0)
+        + np.where(road_surface == "Flooded", 6.0, np.where(road_surface == "Damaged", 5.5, 0.0))
+        + np.where(weather_conditions == "Fog", 7.5, np.where(weather_conditions == "Heavy Rain", 6.5, 0.0))
+        + curvature * 9.0
+        + np.clip((ems_delay_min - 12.0) * 0.45, 0.0, 14.0)
+        + (vehicles_involved - 1) * 3.0
+        + rng.normal(0.0, 4.8, size=n_samples)
+    )
+
+    severity = np.where(
+        latent >= 52.0,
+        "Fatal",
+        np.where(latent >= 31.0, "Serious", "Minor"),
+    )
+
+    df = pd.DataFrame(
+        {
+            "road_category": road_categories,
+            "weather_condition": weather_conditions,
+            "lighting_condition": lighting_conditions,
+            "road_surface": road_surface,
+            "posted_speed_kmh": posted_speed,
+            "vehicle_speed_kmh": vehicle_speed,
+            "curvature_index": curvature,
+            "visibility_m": visibility,
+            "vehicles_involved": vehicles_involved,
+            "heavy_vehicle_involved": heavy_vehicle,
+            "vulnerable_road_user_involved": vulnerable_user,
+            "junction_proximity": junction_proximity,
+            "emergency_response_delay_min": ems_delay_min,
+            "severity": severity,
+            "is_synthetic_development_data": True,
+        }
+    )
+
+    out = output_path or (settings.PROCESSED_DATA_DIR / "synthetic_dev_severity.csv")
     out.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(out, index=False)
     return df

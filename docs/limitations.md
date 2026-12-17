@@ -1,12 +1,13 @@
-# ROADGUARD AI (Version 1.0) — Scientific Limitations & Deployment Guide
+# ROADGUARD AI 2.0 — Scientific Limitations & Future Scope
 
-## Scientific Limitations
-1. **No Calibrated Crash Probabilities:** Heuristic scores and synthetic-benchmark ML probabilities are relative risk indicators, not statistically calibrated real-world collision probabilities.
-2. **Non-AI Computer Vision Default:** Without labelled local pothole/signage training imagery, the Computer Vision Lab performs deterministic visual triage (edge density, dark-pit clustering, specular water cues) and explicitly requires human confirmation.
-3. **OpenStreetMap Completeness Gaps:** OSM lacks live traffic density and verified pavement quality; rural segments often omit `maxspeed`, `lit`, and `surface`.
-4. **Non-Causal Simulator:** Intervention simulations reflect model/heuristic sensitivity to modified attributes and do not prove causal crash reductions.
-5. **Advisory Speed Only:** Speed safety advisories are non-binding informational guidance and do not detect live vehicle speeds.
+## Current Limitations
+1. **Synthetic Benchmarks vs Empirical Crash Logs:** Both `synthetic_dev_road_segments.csv` and `synthetic_dev_severity.csv`, as well as seeded `accident_records` (`synthetic_corridor_demo`), are synthetic/demonstration datasets used to validate ML engineering, DBSCAN clustering, and calibration pipelines. They do **not** represent statistically calibrated real-world collision probabilities.
+2. **Computer Vision Model Weights:** `ultralytics` and custom road-hazard YOLO weights (`ml/models/roadguard_yolo.pt`) are not bundled in the repository; unless trained weights are supplied, the CV lab runs a clearly labelled Non-AI heuristic region-proposal workflow requiring human confirmation.
+3. **Optional Runtime Packages:** In environments without `lightgbm`, `shap`, `cv2`, `geopandas`, or `osmnx`, ROADGUARD AI 2.0 executes verified built-in `scikit-learn`/`xgboost`/`scipy`/`networkx`/`pydeck` implementations.
+4. **OpenStreetMap & Open-Meteo Coverage:** OSM lacks live traffic density and verified engineering pavement condition; Open-Meteo gridded reanalysis may miss localized microclimates.
+5. **Non-Causal Simulator & Non-Binding Routing:** Intervention simulation reflects model sensitivity under stated assumptions, and SafeRoute AI cannot guarantee route safety.
 
-## Deployment Guide (`docs/deployment.md` summary)
-- **Streamlit Community Cloud:** Deploy `app.py`, configure `.env` / secrets (`ROADGUARD_SECRET_KEY`), and ensure `ml/training/train.py` artifacts exist or run at build.
-- **FastAPI Backend (Render / Railway / Fly.io):** Run `uvicorn backend.main:app --host 0.0.0.0 --port $PORT` with a persistent PostgreSQL or mounted volume for `ROADGUARD_DATABASE_URL`, and verify `/health` returns `200 OK`.
+## Future Scope
+- Partner with State PWD / MoRTH / Police IRAD-iRAD repositories for geographically and temporally matched segment-level crash calibration.
+- Train and quantize a multi-class YOLO hazard detector (`roadguard_yolo.onnx`) on licensed public pothole/signage benchmarks (e.g., RDD2022).
+- Integrate district IoT weather stations and live ambulance/EMS dispatch feeds for dynamic severity & routing updates.

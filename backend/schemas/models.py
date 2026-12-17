@@ -1,5 +1,5 @@
 """
-ROADGUARD AI (Version 1.0) — Pydantic Input/Output Validation Schemas.
+ROADGUARD AI 2.0 — Pydantic Input/Output Validation Schemas.
 """
 
 from __future__ import annotations
@@ -45,6 +45,8 @@ class RoadSegmentCreateRequest(BaseModel):
     gradient_pct: Optional[float] = Field(None, ge=0.0, le=35.0)
     lighting_status: Literal["Adequate", "Partial", "None"] = "Partial"
     signage_quality: Literal["Good", "Fair", "Inadequate", "Missing"] = "Fair"
+    drainage_quality: Literal["Good", "Fair", "Poor"] = "Fair"
+    safety_barrier_status: Literal["Adequate", "Partial", "None"] = "Partial"
     posted_speed_kmh: int = Field(60, ge=20, le=130)
     traffic_density_level: Literal["Low", "Moderate", "High"] = "Moderate"
     historical_incident_count: int = Field(0, ge=0, le=500)
@@ -80,6 +82,24 @@ class RiskAssessmentRequest(BaseModel):
     traffic_density_level: Literal["Low", "Moderate", "High"] = "Moderate"
     nearby_hazards_count: int = Field(0, ge=0, le=100)
     historical_incident_count: int = Field(0, ge=0, le=500)
+
+
+class SeverityPredictionRequest(BaseModel):
+    road_category: Literal[
+        "National Highway", "State Highway", "Major District Road", "Village Road"
+    ] = "State Highway"
+    weather_condition: Literal["Clear", "Cloudy", "Light Rain", "Heavy Rain", "Fog"] = "Clear"
+    lighting_condition: Literal["Daylight", "Dawn/Dusk", "Dark - Lit", "Dark - Unlit"] = "Daylight"
+    road_surface: Literal["Dry", "Wet", "Damaged", "Flooded"] = "Dry"
+    posted_speed_kmh: int = Field(60, ge=20, le=130)
+    vehicle_speed_kmh: float = Field(70.0, ge=10.0, le=160.0)
+    curvature_index: float = Field(0.3, ge=0.0, le=1.0)
+    visibility_m: float = Field(3000.0, ge=20.0, le=50000.0)
+    vehicles_involved: int = Field(2, ge=1, le=20)
+    heavy_vehicle_involved: int = Field(0, ge=0, le=1)
+    vulnerable_road_user_involved: int = Field(0, ge=0, le=1)
+    junction_proximity: int = Field(0, ge=0, le=1)
+    emergency_response_delay_min: float = Field(15.0, ge=1.0, le=180.0)
 
 
 class SpeedAdvisoryRequest(BaseModel):
@@ -123,3 +143,41 @@ class HazardVerifyRequest(BaseModel):
     @classmethod
     def sanitize_notes(cls, v: Optional[str]) -> Optional[str]:
         return _sanitize_text(v) if v else None
+
+
+class SafeRouteRequest(BaseModel):
+    origin: str = Field(..., min_length=2, max_length=120)
+    destination: str = Field(..., min_length=2, max_length=120)
+    travel_mode: Literal[
+        "Car / SUV", "Two-Wheeler", "Heavy Commercial Vehicle", "Emergency / Ambulance"
+    ] = "Car / SUV"
+    risk_weights: Optional[Dict[str, float]] = None
+
+
+class CopilotQueryRequest(BaseModel):
+    query: str = Field(..., min_length=3, max_length=500)
+
+    @field_validator("query")
+    @classmethod
+    def clean_query(cls, v: str) -> str:
+        return _sanitize_text(v)
+
+
+class InspectionTaskCreateRequest(BaseModel):
+    segment_id: str = Field(..., min_length=3, max_length=50)
+    title: str = Field(..., min_length=4, max_length=160)
+    priority_category: Literal["Critical", "High", "Medium", "Low"] = "High"
+    assigned_to: str = Field("District Safety Unit", min_length=2, max_length=100)
+    due_date: Optional[str] = Field(None, max_length=30)
+    notes: Optional[str] = Field(None, max_length=500)
+
+    @field_validator("title", "assigned_to", "notes")
+    @classmethod
+    def clean_strings(cls, v: Optional[str]) -> Optional[str]:
+        return _sanitize_text(v) if v else None
+
+
+class InspectionTaskUpdateRequest(BaseModel):
+    status: Literal["open", "in_progress", "completed", "deferred"]
+    assigned_to: Optional[str] = Field(None, max_length=100)
+    notes: Optional[str] = Field(None, max_length=500)

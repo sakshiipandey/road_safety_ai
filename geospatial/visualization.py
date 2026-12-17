@@ -1,5 +1,5 @@
 """
-ROADGUARD AI (Version 1.0) — Interactive Map Visualization Builders (PyDeck & Plotly).
+ROADGUARD AI 2.0 — Interactive Map Visualization Builders (PyDeck Heatmaps & Plotly).
 """
 
 from __future__ import annotations
@@ -34,7 +34,6 @@ def build_pydeck_road_map(
         geom = seg.get("geometry", [])
         if len(geom) < 2:
             continue
-        # PyDeck PathLayer expects [lon, lat]
         lonlat_path = [[float(pt[1]), float(pt[0])] for pt in geom]
         tier = seg.get("risk_tier", "Medium")
         is_sel = seg.get("segment_id") == selected_segment_id
@@ -57,10 +56,12 @@ def build_pydeck_road_map(
     hazard_rows = [
         {
             "id": h.get("id"),
-            "hazard_type": h.get("hazard_type"),
-            "severity": h.get("severity_hint", "Medium"),
-            "status": h.get("verification_status", "pending"),
-            "description": h.get("description", ""),
+            "name": f"Hazard: {h.get('hazard_type')}",
+            "segment_id": h.get("segment_id") or "Geo Pin",
+            "risk_tier": h.get("severity_hint", "Medium"),
+            "risk_score": h.get("verification_status", "pending"),
+            "surface": h.get("description", ""),
+            "speed": "-",
             "position": [float(h["longitude"]), float(h["latitude"])],
             "color": [255, 90, 31, 230] if h.get("severity_hint") == "High" else [56, 189, 248, 220],
         }
@@ -97,7 +98,7 @@ def build_pydeck_road_map(
                 data=hazard_rows,
                 get_position="position",
                 get_fill_color="color",
-                get_radius=180,
+                get_radius=240,
                 radius_min_pixels=6,
                 radius_max_pixels=14,
                 pickable=True,
@@ -116,7 +117,97 @@ def build_pydeck_road_map(
         initial_view_state=view_state,
         map_style="https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json",
         tooltip={
-            "html": "<b>{name}</b><br/>Segment: {segment_id}<br/>Risk: {risk_tier} ({risk_score}/100)<br/>Surface: {surface} | Limit: {speed} km/h",
+            "html": "<b>{name}</b><br/>Segment: {segment_id}<br/>Risk/Status: {risk_tier} ({risk_score})<br/>Detail: {surface} | Limit: {speed} km/h",
+            "style": {"backgroundColor": "#0B1528", "color": "#F8FAFC", "fontSize": "12px"},
+        },
+    )
+
+
+def build_hotspot_pydeck_map(
+    segments: List[Dict[str, Any]],
+    accident_points: List[Dict[str, Any]],
+    hotspots: List[Dict[str, Any]],
+) -> pdk.Deck:
+    """Create a PyDeck map with risk heatmap, DBSCAN hotspot centroids, and road corridors."""
+    path_rows = [
+        {
+            "name": s.get("name"),
+            "segment_id": s.get("segment_id"),
+            "path": [[float(pt[1]), float(pt[0])] for pt in s.get("geometry", [])],
+            "color": RISK_RGB.get(s.get("risk_tier", "Medium"), [59, 130, 246, 180]),
+        }
+        for s in segments
+        if len(s.get("geometry", [])) >= 2
+    ]
+
+    weight_map = {"Fatal": 3.0, "Serious": 2.0, "Minor": 1.0}
+    heat_rows = [
+        {
+            "position": [float(p["longitude"]), float(p["latitude"])],
+            "weight": weight_map.get(p.get("severity", "Minor"), 1.0),
+            "name": f"Incident ({p.get('severity')})",
+            "detail": f"Weather: {p.get('weather_condition')} | {p.get('lighting_condition')}",
+        }
+        for p in accident_points
+        if p.get("latitude") is not None and p.get("longitude") is not None
+    ]
+
+    cluster_rows = [
+        {
+            "position": [float(h["centroid_lon"]), float(h["centroid_lat"])],
+            "radius": 900 + h["incident_count"] * 350,
+            "name": f"DBSCAN Hotspot {h['hotspot_id']} ({h['severity_tier']})",
+            "detail": f"Incidents: {h['incident_count']} (Fatal: {h['fatal_count']}, Serious: {h['serious_count']}) | Intensity: {h['intensity_score']}",
+        }
+        for h in hotspots
+    ]
+
+    layers = [
+        pdk.Layer(
+            "PathLayer",
+            data=path_rows,
+            get_path="path",
+            get_color="color",
+            get_width=5,
+            width_min_pixels=3,
+        )
+    ]
+    if heat_rows:
+        layers.append(
+            pdk.Layer(
+                "HeatmapLayer",
+                data=heat_rows,
+                get_position="position",
+                get_weight="weight",
+                radiusPixels=45,
+                intensity=1.2,
+                threshold=0.1,
+            )
+        )
+    if cluster_rows:
+        layers.append(
+            pdk.Layer(
+                "ScatterplotLayer",
+                data=cluster_rows,
+                get_position="position",
+                get_fill_color=[0, 212, 255, 110],
+                get_line_color=[0, 212, 255, 255],
+                stroked=True,
+                line_width_min_pixels=2,
+                get_radius="radius",
+                pickable=True,
+            )
+        )
+
+    center_lat = float(segments[0]["latitude"]) if segments else 12.97
+    center_lon = float(segments[0]["longitude"]) if segments else 77.59
+
+    return pdk.Deck(
+        layers=layers,
+        initial_view_state=pdk.ViewState(latitude=center_lat, longitude=center_lon, zoom=7.5, pitch=25),
+        map_style="https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json",
+        tooltip={
+            "html": "<b>{name}</b><br/>{detail}",
             "style": {"backgroundColor": "#0B1528", "color": "#F8FAFC", "fontSize": "12px"},
         },
     )
@@ -125,9 +216,11 @@ def build_pydeck_road_map(
 def build_plotly_geo_fallback(
     segments: List[Dict[str, Any]],
     hazards: List[Dict[str, Any]] | None = None,
+    hotspots: List[Dict[str, Any]] | None = None,
 ) -> go.Figure:
-    """Offline-friendly Plotly scattermap visualization of road segments and hazard pins."""
+    """Offline-friendly Plotly scattermap visualization of corridors, hazards, and hotspots."""
     hazards = hazards or []
+    hotspots = hotspots or []
     fig = go.Figure()
 
     for seg in segments:
@@ -164,6 +257,22 @@ def build_plotly_geo_fallback(
                 text=[
                     f"Hazard: {h.get('hazard_type')} ({h.get('verification_status')})"
                     for h in hazards
+                ],
+                hoverinfo="text",
+            )
+        )
+
+    if hotspots:
+        fig.add_trace(
+            go.Scattermap(
+                lat=[h["centroid_lat"] for h in hotspots],
+                lon=[h["centroid_lon"] for h in hotspots],
+                mode="markers",
+                marker={"size": 18, "color": "#FF4B4B", "opacity": 0.75},
+                name="DBSCAN Hotspots",
+                text=[
+                    f"Hotspot {h['hotspot_id']}: {h['incident_count']} incidents (Intensity {h['intensity_score']})"
+                    for h in hotspots
                 ],
                 hoverinfo="text",
             )

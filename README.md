@@ -1,25 +1,23 @@
-# ROADGUARD AI (Version 1.0)
+# ROADGUARD AI 2.0
 
-**Intelligent Road Infrastructure Risk Prediction and Preventive Safety Intelligence System**
+**Explainable, Geospatially Intelligent Road Safety & Preventive Infrastructure Management Ecosystem**
 
-> **Tagline:** Predict. Explain. Prioritize. Prevent.  
+> **Tagline:** Predict. Explain. Route. Prioritize. Prevent.  
 > **Competition:** Road Safety Hackathon 2027  
-> **Selected Theme:** Safer Speeds on Rural Roads and Highways  
+> **Theme:** Safer Speeds on Rural Roads and Highways  
 
-ROADGUARD AI (v1.0) is a modular, explainable road-safety decision-support platform combining multi-factor infrastructure risk intelligence, a geospatial road digital twin, privacy-safe computer vision visual triage, context-aware speed safety advisories, a what-if engineering intervention simulator, and multi-criteria authority prioritization.
+ROADGUARD AI 2.0 upgrades the initial decision-support prototype into a full-stack preventive road safety ecosystem featuring:
+- **Predictive Road Risk Engine** (`LogisticRegression`, `RandomForest`, `HistGradientBoosting`, `XGBoost`, optional `LightGBM`) with hyperparameter tuning, Brier-checked calibration, PR-AUC, ROC-AUC, and **Spatial Group CV** (`StratifiedGroupKFold`).
+- **Separate Accident Severity Model** (`Minor`, `Serious`, `Fatal`) strictly distinguished from crash likelihood.
+- **Real-Time Road Hazard Detection Lab** supporting image & video uploads, frame extraction, YOLO/ONNX object detection interface, and an honest Non-AI heuristic bounding-box triage fallback when custom YOLO weights are not loaded.
+- **Geospatial Accident Hotspot Intelligence** using Haversine `DBSCAN`, high-risk junction screening, PyDeck `HeatmapLayer`, and GeoJSON export.
+- **Weather-Aware Risk Intelligence** via Open-Meteo distinguishing `CURRENT_OBSERVATION` from `FORECAST` 24-hour trends.
+- **SafeRoute AI** computing **Fastest**, **Safest Available**, and **Balanced** routes over a risk-weighted `NetworkX` corridor graph.
+- **AI Road Safety Copilot (RAG)** grounded strictly in live SQLite records, XAI attributions, and simulation tools.
+- **Smart Intervention Simulator** across 7 infrastructure & speed-management levers with estimated cost ranges and explicit hypothetical disclaimers.
+- **11-Page Smart Government Command Center** with role-based inspection task assignment, hazard verification, and CSV/JSON/Markdown report downloads.
 
-> **Scientific Positioning:** ROADGUARD AI v1.0 is a preventive engineering and advisory decision-support prototype—not an autonomous traffic enforcement system or a statistically calibrated crash-probability oracle.
-
----
-
-## Core Innovation: Six Interconnected Intelligence Engines
-
-1. **Multi-Factor Road Risk Intelligence Engine** ([`intelligence/risk_engine.py`](intelligence/risk_engine.py)): Hybrid rule-based heuristic index (0–100) + supervised ML classifier with data-completeness and confidence scoring.
-2. **Geospatial Road Digital Twin** ([`geospatial/road_network.py`](geospatial/road_network.py), [`geospatial/visualization.py`](geospatial/visualization.py)): OpenStreetMap geometry integration with disk caching, Haversine/curvature/sinuosity extraction, intersection density estimation, Open-Meteo weather fusion, and interactive PyDeck/Plotly maps.
-3. **Computer Vision Road Hazard Lab** ([`computer_vision/detector.py`](computer_vision/detector.py)): Validates uploads, strips EXIF/GPS metadata, and provides a clearly labelled Non-AI Heuristic Visual Inspection workflow (with support for custom PyTorch checkpoints) requiring human review before saving observations.
-4. **Explainable AI & Risk Transparency** ([`ml/explainability/explainer.py`](ml/explainability/explainer.py)): Hold-out permutation importance, SHAP integration (when installed) / baseline-perturbation local attribution, missing-attribute reporting, and explicit limitations.
-5. **What-If Intervention Simulator** ([`intelligence/intervention_simulator.py`](intelligence/intervention_simulator.py)): Hypothetical before/after engineering scenario sensitivity comparison with documented cost tiers and feasibility.
-6. **Road Safety Action Prioritization** ([`intelligence/prioritization.py`](intelligence/prioritization.py)): Composite multi-criteria inspection queue combining risk index, verified hazard evidence, infrastructure deficit, quick-win feasibility, and data confidence.
+> **Scientific Integrity Notice:** ROADGUARD AI 2.0 is a preventive decision-support platform—not an autonomous enforcement tool or statistically calibrated crash-probability oracle. All synthetic development benchmarks and demo accident logs are explicitly labelled.
 
 ---
 
@@ -27,56 +25,61 @@ ROADGUARD AI (v1.0) is a modular, explainable road-safety decision-support platf
 
 ### 1. Environment Setup
 ```bash
+git clone https://github.com/sakshiipandey/road_safety_ai.git
+cd road_safety_ai
 python -m venv .venv
 # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 cp .env.example .env
 ```
 
-### 2. Train & Evaluate Supervised ML Pipeline
+### 2. Train Risk & Severity ML Models + Initialize Database
 ```bash
 python -m ml.training.train
-```
-
-### 3. Initialize Database & Seed Sample Rural/Highway Corridors
-```bash
+python -m ml.training.train_severity
 python -m database.init_db
 ```
 
-### 4. Launch FastAPI Backend & Streamlit Command Center
-```bash
-# Terminal 1 — FastAPI REST Service (Swagger UI at http://127.0.0.1:8000/docs)
-uvicorn backend.main:app --host 127.0.0.1 --port 8000
+### 3. Launch Backend API & Command Center UI
+```powershell
+# Option A: One-command Windows launcher
+.\run_roadguard.ps1
 
-# Terminal 2 — Streamlit Command Center (http://localhost:8501)
-streamlit run app.py
+# Option B: Two separate terminals
+python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+python -m streamlit run app.py
 ```
+- FastAPI Swagger Docs: `http://127.0.0.1:8000/docs`
+- Health Check: `http://127.0.0.1:8000/health`
+- Streamlit Command Center: `http://localhost:8501`
 
-### 5. Run Automated Tests
+### 4. Run Automated Tests
 ```bash
 python -m unittest discover -s tests -p "test_*.py" -v
-# or with pytest:
-pytest -v
 ```
 
 ---
 
-## Demo Accounts (Local Hackathon Prototype)
-| Role | Username | Password | Capabilities |
+## Demo Accounts (Local Prototype)
+| Role | Username | Password | Permissions |
 | :--- | :--- | :--- | :--- |
-| Administrator | `admin` | `Admin@RoadGuard1!` | Full corridor sync, hazard verification, scenario saving |
-| Safety Analyst | `analyst` | `Analyst@RoadGuard1!` | Corridor creation, hazard review/verification, scenario saving |
-| Public User | `citizen` | `Citizen@RoadGuard1!` | Risk assessment, speed advisory, hazard reporting |
+| Administrator | `admin` | `Admin@RoadGuard1!` | Full corridor sync, hazard verification, task assignment, scenario saving |
+| Safety Analyst | `analyst` | `Analyst@RoadGuard1!` | Corridor creation, hazard verification, inspection tasks, scenario saving |
+| Public User | `citizen` | `Citizen@RoadGuard1!` | Risk/severity assessment, SafeRoute AI, speed advisory, hazard reporting |
 
 ---
 
-## Documentation Index
-- [Architecture](docs/architecture.md)
-- [AI/ML & Risk Methodology](docs/methodology.md)
+## Documentation Suite
+- [Project Audit (v1.0 -> v2.0)](PROJECT_AUDIT.md)
+- [Technical Roadmap](TECHNICAL_ROADMAP.md)
+- [Feature Implementation Status](FEATURE_IMPLEMENTATION_STATUS.md)
+- [System Architecture](docs/architecture.md)
+- [AI/ML & Geospatial Methodology](docs/methodology.md)
 - [Dataset Documentation](data/metadata/dataset_documentation.md)
 - [Model Evaluation Report](docs/model_evaluation.md)
 - [Scientific Limitations](docs/limitations.md)
 - [Deployment Guide](docs/deployment.md)
-- [Idea Submission](docs/submission/idea_submission.md)
-- [Pitch Deck (10 Slides)](docs/submission/pitch_deck.md)
+- [Idea Submission & Innovation Brief](docs/submission/idea_submission.md)
+- [10-Slide Pitch Deck](docs/submission/pitch_deck.md)
 - [2-Minute Demo Script](docs/submission/demo_script.md)
+- [5-Minute Technical Presentation](docs/submission/presentation_5min.md)

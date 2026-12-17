@@ -112,6 +112,56 @@ class TestFastAPIBackend(unittest.TestCase):
         )
         self.assertEqual(r_bad.status_code, 400)
 
+    def test_v2_endpoints_hotspots_saferoute_copilot_severity_reports(self):
+        r_hs = self.client.get("/api/v1/hotspots")
+        self.assertEqual(r_hs.status_code, 200)
+        self.assertIn("dbscan", r_hs.json())
+        self.assertIn("geojson", r_hs.json())
+
+        r_sr = self.client.post(
+            "/api/v1/saferoute",
+            json={
+                "origin": "Bengaluru (City Hub)",
+                "destination": "Sakleshpur (NH-75)",
+                "travel_mode": "Car / SUV",
+            },
+        )
+        self.assertEqual(r_sr.status_code, 200)
+        self.assertIn("Safest Available Route", r_sr.json()["routes"])
+
+        r_cp = self.client.post(
+            "/api/v1/copilot/query",
+            json={"query": "Show the 5 most critical road segments."},
+        )
+        self.assertEqual(r_cp.status_code, 200)
+        self.assertGreater(len(r_cp.json()["evidence"]), 0)
+
+        r_sev = self.client.post(
+            "/api/v1/predict-severity",
+            json={
+                "road_category": "National Highway",
+                "weather_condition": "Heavy Rain",
+                "lighting_condition": "Dark - Unlit",
+                "road_surface": "Wet",
+                "posted_speed_kmh": 80,
+                "vehicle_speed_kmh": 100.0,
+                "curvature_index": 0.7,
+                "visibility_m": 250.0,
+                "vehicles_involved": 2,
+                "heavy_vehicle_involved": 1,
+                "vulnerable_road_user_involved": 0,
+                "junction_proximity": 1,
+                "emergency_response_delay_min": 25.0,
+            },
+        )
+        self.assertEqual(r_sev.status_code, 200)
+        self.assertTrue(r_sev.json()["available"])
+        self.assertIn(r_sev.json()["predicted_severity"], ("Minor", "Serious", "Fatal"))
+
+        r_rep = self.client.get("/api/v1/reports/export?fmt=csv")
+        self.assertEqual(r_rep.status_code, 200)
+        self.assertIn("RG-NH48-001", r_rep.text)
+
 
 if __name__ == "__main__":
     unittest.main()

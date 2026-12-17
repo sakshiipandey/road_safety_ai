@@ -1,12 +1,12 @@
 """
-ROADGUARD AI (Version 1.0) — FastAPI REST Endpoints.
+ROADGUARD AI 2.0 — FastAPI REST Endpoints (v1 + v2.0 Capabilities).
 """
 
 from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 
 from backend.authentication.auth import (
     create_access_token,
@@ -15,22 +15,29 @@ from backend.authentication.auth import (
     require_roles,
 )
 from backend.schemas.models import (
+    CopilotQueryRequest,
     HazardReportCreateRequest,
     HazardVerifyRequest,
+    InspectionTaskCreateRequest,
+    InspectionTaskUpdateRequest,
     InterventionSimulationRequest,
     RiskAssessmentRequest,
     RoadSegmentCreateRequest,
+    SafeRouteRequest,
+    SeverityPredictionRequest,
     SpeedAdvisoryRequest,
     UserLoginRequest,
     UserRegisterRequest,
 )
 from backend.services import road_service
 from backend.services.rate_limiter import enforce_rate_limit
-from computer_vision.inference import inspect_road_image
+from computer_vision.inference import inspect_road_image, inspect_road_video
 from computer_vision.preprocessing import ImageValidationError, validate_and_sanitize_image
+from computer_vision.video_processor import VideoValidationError
 from integrations.open_meteo import fetch_weather_for_location
 from ml.explainability.explainer import RiskExplainer
 from ml.inference.predictor import MLRiskPredictor
+from ml.inference.severity_predictor import SeverityPredictor
 
 router = APIRouter(prefix="/api/v1", dependencies=[Depends(enforce_rate_limit)])
 
@@ -112,14 +119,59 @@ def sync_osm(
     return road_service.sync_osm_segments(lat=lat, lon=lon, radius_m=radius_m)
 
 
+@router.get("/hotspots", tags=["Geospatial Hotspots"])
+def get_hotspots(
+    eps_km: float = Query(1.5, ge=0.2, le=20.0),
+    min_samples: int = Query(2, ge=2, le=10),
+):
+    return road_service.get_geospatial_hotspots(eps_km=eps_km, min_samples=min_samples)
+
+
+@router.get("/accidents", tags=["Geospatial Hotspots"])
+def list_accidents(severity: Optional[str] = Query(None)):
+    records = road_service.list_accident_records(severity_filter=severity)
+    return {"count": len(records), "records": records}
+
+
 @router.post("/assess-risk", tags=["Intelligence Engines"])
 def assess_risk(payload: RiskAssessmentRequest):
     return road_service.run_risk_assessment(payload.model_dump(), persist=True)
 
 
+@router.post("/predict-severity", tags=["Intelligence Engines"])
+def predict_severity(payload: SeverityPredictionRequest):
+    return road_service.run_severity_prediction(payload.model_dump())
+
+
 @router.post("/speed-advisory", tags=["Intelligence Engines"])
 def speed_advisory(payload: SpeedAdvisoryRequest):
     return road_service.run_speed_advisory(payload.model_dump())
+
+
+@router.get("/weather/risk/{segment_id}", tags=["Weather Intelligence"])
+def weather_risk(segment_id: str):
+    try:
+        return road_service.run_weather_risk_assessment(segment_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/saferoute", tags=["SafeRoute AI"])
+def saferoute(payload: SafeRouteRequest):
+    try:
+        return road_service.recommend_safe_routes(
+            origin=payload.origin,
+            destination=payload.destination,
+            travel_mode=payload.travel_mode,
+            risk_weights=payload.risk_weights,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/copilot/query", tags=["AI Safety Copilot"])
+def copilot_query(payload: CopilotQueryRequest):
+    return road_service.query_safety_copilot(payload.query)
 
 
 @router.post("/simulate-intervention", tags=["Intelligence Engines"])
@@ -150,6 +202,50 @@ def simulate_intervention(
 def prioritization():
     ranked = road_service.get_prioritized_actions()
     return {"count": len(ranked), "ranked_segments": ranked}
+
+
+@router.get("/tasks", tags=["Authority Action Center"])
+def list_tasks(status_filter: Optional[str] = Query(None)):
+    tasks = road_service.list_inspection_tasks(status_filter=status_filter)
+    return {"count": len(tasks), "tasks": tasks}
+
+
+@router.post("/tasks", status_code=status.HTTP_201_CREATED, tags=["Authority Action Center"])
+def create_task(
+    payload: InspectionTaskCreateRequest,
+    current_user: dict = Depends(require_roles("analyst", "admin")),
+):
+    try:
+        return road_service.create_inspection_task(
+            payload.model_dump(),
+            assigned_by_user_id=current_user["id"],
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.patch("/tasks/{task_id}", tags=["Authority Action Center"])
+def update_task(
+    task_id: int,
+    payload: InspectionTaskUpdateRequest,
+    current_user: dict = Depends(require_roles("analyst", "admin")),
+):
+    updated = road_service.update_inspection_task(
+        task_id=task_id,
+        status=payload.status,
+        assigned_to=payload.assigned_to,
+        notes=payload.notes,
+    )
+    if not updated:
+        raise HTTPException(status_code=404, detail="Inspection task not found.")
+    return updated
+
+
+@router.get("/reports/export", tags=["Reports & Analytics"])
+def export_report(fmt: str = Query("markdown", pattern="^(markdown|csv|json)$")):
+    content = road_service.export_reports_bundle(fmt=fmt)
+    media = {"csv": "text/csv", "json": "application/json", "markdown": "text/markdown"}[fmt]
+    return Response(content=content, media_type=media)
 
 
 @router.get("/hazards", tags=["Hazard Reporting"])
@@ -219,6 +315,22 @@ async def analyze_road_image(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@router.post("/vision/analyze-video", tags=["Computer Vision Lab"])
+async def analyze_road_video_endpoint(
+    file: UploadFile = File(...),
+    max_frames: int = Form(6),
+):
+    raw_bytes = await file.read()
+    try:
+        return inspect_road_video(
+            file_bytes=raw_bytes,
+            filename=file.filename or "survey.mp4",
+            max_frames=max(1, min(12, max_frames)),
+        )
+    except VideoValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @router.get("/weather", tags=["External Data"])
 def get_weather(
     lat: float = Query(..., ge=-90.0, le=90.0),
@@ -231,9 +343,13 @@ def get_weather(
 def ml_status():
     predictor = MLRiskPredictor()
     explainer = RiskExplainer()
+    sev_predictor = SeverityPredictor()
     return {
         "ml_ready": predictor.is_ready,
         "metadata": predictor.get_metadata(),
         "evaluation": predictor.get_evaluation_results(),
         "global_importance": explainer.get_global_feature_importance(top_k=10),
+        "severity_ready": sev_predictor.is_ready,
+        "severity_metadata": sev_predictor.get_metadata(),
+        "severity_evaluation": sev_predictor.get_evaluation(),
     }

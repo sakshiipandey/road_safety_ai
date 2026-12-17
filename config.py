@@ -1,5 +1,5 @@
 """
-ROADGUARD AI (Version 1.0)
+ROADGUARD AI 2.0
 Centralized application configuration and environment management.
 """
 
@@ -18,12 +18,12 @@ load_dotenv(BASE_DIR / ".env")
 class Settings:
     """Application settings loaded from environment variables with safe defaults."""
 
-    APP_NAME: str = "ROADGUARD AI"
+    APP_NAME: str = "ROADGUARD AI 2.0"
     APP_FULL_NAME: str = (
-        "Intelligent Road Infrastructure Risk Prediction and Preventive Safety Intelligence System"
+        "Explainable, Geospatially Intelligent Road Safety & Preventive Infrastructure Platform"
     )
-    APP_VERSION: str = "1.0.0"
-    TAGLINE: str = "Predict. Explain. Prioritize. Prevent."
+    APP_VERSION: str = "2.0.0"
+    TAGLINE: str = "Predict. Explain. Route. Prioritize. Prevent."
     COMPETITION: str = "Road Safety Hackathon 2027"
     THEME: str = "Safer Speeds on Rural Roads and Highways"
 
@@ -33,14 +33,14 @@ class Settings:
     # Security & Auth
     SECRET_KEY: str = os.getenv(
         "ROADGUARD_SECRET_KEY",
-        "dev-only-change-me-in-production-roadguard-ai-v1",
+        "dev-only-change-me-in-production-roadguard-ai-v2",
     )
     TOKEN_ALGORITHM: str = os.getenv("ROADGUARD_TOKEN_ALGORITHM", "HS256")
     ACCESS_TOKEN_EXPIRE_MINUTES: int = int(
         os.getenv("ROADGUARD_ACCESS_TOKEN_EXPIRE_MINUTES", "480")
     )
 
-    # Database
+    # Directories & Database
     DATA_DIR: Path = BASE_DIR / "data"
     RAW_DATA_DIR: Path = DATA_DIR / "raw"
     PROCESSED_DATA_DIR: Path = DATA_DIR / "processed"
@@ -69,7 +69,7 @@ class Settings:
         if origin.strip()
     ]
 
-    # External APIs (Free / Open Data, no key required by default)
+    # External Open Data APIs
     OVERPASS_URL: str = os.getenv(
         "ROADGUARD_OVERPASS_URL", "https://overpass-api.de/api/interpreter"
     )
@@ -84,17 +84,38 @@ class Settings:
         os.getenv("ROADGUARD_REQUEST_TIMEOUT_SECONDS", "15")
     )
 
+    # Optional LLM Copilot Credentials (Never hardcode keys)
+    GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
+    OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
+    COPILOT_LLM_MODEL: str = os.getenv("ROADGUARD_COPILOT_MODEL", "llama-3.3-70b-versatile")
+
     # Uploads & Rate Limiting
     MAX_IMAGE_SIZE_BYTES: int = int(
         os.getenv("ROADGUARD_MAX_IMAGE_SIZE_BYTES", str(10 * 1024 * 1024))
     )
+    MAX_VIDEO_SIZE_BYTES: int = int(
+        os.getenv("ROADGUARD_MAX_VIDEO_SIZE_BYTES", str(50 * 1024 * 1024))
+    )
     ALLOWED_IMAGE_EXTENSIONS: tuple[str, ...] = (".jpg", ".jpeg", ".png", ".webp")
+    ALLOWED_VIDEO_EXTENSIONS: tuple[str, ...] = (".mp4", ".avi", ".mov", ".mkv")
     RATE_LIMIT_REQUESTS_PER_MINUTE: int = int(
-        os.getenv("ROADGUARD_RATE_LIMIT_RPM", "120")
+        os.getenv("ROADGUARD_RATE_LIMIT_RPM", "180")
     )
 
-    # ML Artifacts
+    # ML & Vision Artifacts
     ML_MODELS_DIR: Path = BASE_DIR / "ml" / "models"
+    YOLO_WEIGHTS_PATH: Path = Path(
+        os.getenv(
+            "ROADGUARD_YOLO_WEIGHTS",
+            str(ML_MODELS_DIR / "roadguard_yolo.pt"),
+        )
+    )
+    YOLO_ONNX_PATH: Path = Path(
+        os.getenv(
+            "ROADGUARD_YOLO_ONNX",
+            str(ML_MODELS_DIR / "roadguard_yolo.onnx"),
+        )
+    )
     MODEL_MONITOR_LOG: Path = LOG_DIR / "prediction_monitoring.jsonl"
 
     @classmethod
