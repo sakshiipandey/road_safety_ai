@@ -1,0 +1,181 @@
+/* ROADGUARD AI (Version 1.0) — Smart-City Command Center Theme */
+
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap');
+
+:root {
+    --bg-primary: #060D1F;
+    --bg-surface: #0B1528;
+    --bg-card: #111F38;
+    --bg-card-light: #F8FAFC;
+    --accent-cyan: #00D4FF;
+    --accent-blue: #3B82F6;
+    --risk-high: #EF4444;
+    --risk-medium: #F59E0B;
+    --risk-low: #10B981;
+    --text-primary: #F1F5F9;
+    --text-muted: #94A3B8;
+    --border-subtle: rgba(56, 189, 248, 0.20);
+}
+
+html, body, [class*="css"] {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+.stApp {
+    background: radial-gradient(circle at 12% 10%, #0F2347 0%, #060D1F 48%, #040914 100%);
+    color: var(--text-primary);
+}
+
+section[data-testid="stSidebar"] {
+    background: linear-gradient(180deg, #071024 0%, #0B1730 100%);
+    border-right: 1px solid var(--border-subtle);
+}
+
+/* Command Hero Header */
+.rg-hero {
+    background: linear-gradient(135deg, rgba(17, 31, 56, 0.95) 0%, rgba(11, 21, 40, 0.95) 60%, rgba(0, 212, 255, 0.12) 100%);
+    border: 1px solid rgba(0, 212, 255, 0.30);
+    border-radius: 16px;
+    padding: 1.75rem 2rem;
+    margin-bottom: 1.25rem;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+}
+
+.rg-badge {
+    display: inline-block;
+    padding: 0.25rem 0.7rem;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    background: rgba(0, 212, 255, 0.14);
+    color: #00D4FF;
+    border: 1px solid rgba(0, 212, 255, 0.35);
+    margin-bottom: 0.65rem;
+}
+
+.rg-hero h1 {
+    margin: 0 0 0.4rem 0;
+    font-size: 2.15rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: #FFFFFF;
+}
+
+.rg-hero p {
+    margin: 0;
+    color: #CBD5E1;
+    font-size: 1.0rem;
+    line-height: 1.55;
+}
+
+/* KPI Cards */
+.rg-kpi-card {
+    background: linear-gradient(160deg, #111F38 0%, #0C172C 100%);
+    border: 1px solid var(--border-subtle);
+    border-radius: 14px;
+    padding: 1.1rem 1.25rem;
+    margin-bottom: 0.75rem;
+    transition: transform 0.18s ease, border-color 0.18s ease;
+}
+
+.rg-kpi-card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(0, 212, 255, 0.55);
+}
+
+.rg-kpi-label {
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #94A3B8;
+}
+
+.rg-kpi-value {
+    font-size: 1.85rem;
+    font-weight: 800;
+    color: #F8FAFC;
+    margin: 0.25rem 0;
+    font-family: 'JetBrains Mono', monospace;
+}
+
+.rg-kpi-sub {
+    font-size: 0.80rem;
+    color: #38BDF8;
+}
+
+/* Light/Contrast Content Panel */
+.rg-panel {
+    background: #0E1B33;
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 14px;
+    padding: 1.25rem 1.4rem;
+    margin-bottom: 1rem;
+}
+
+.rg-panel-light {
+    background: #F8FAFC;
+    color: #0F172A;
+    border: 1px solid #CBD5E1;
+    border-radius: 14px;
+    padding: 1.25rem 1.4rem;
+    margin-bottom: 1rem;
+}
+
+.rg-panel-light h3, .rg-panel-light h4, .rg-panel-light p, .rg-panel-light li {
+    color: #0F172A;
+}
+
+/* Risk Pills */
+.rg-pill {
+    display: inline-block;
+    padding: 0.22rem 0.65rem;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+}
+
+.rg-pill-high {
+    background: rgba(239, 68, 68, 0.18);
+    color: #FCA5A5;
+    border: 1px solid rgba(239, 68, 68, 0.55);
+}
+
+.rg-pill-medium {
+    background: rgba(245, 158, 11, 0.18);
+    color: #FCD34D;
+    border: 1px solid rgba(245, 158, 11, 0.55);
+}
+
+.rg-pill-low {
+    background: rgba(16, 185, 129, 0.18);
+    color: #6EE7B7;
+    border: 1px solid rgba(16, 185, 129, 0.55);
+}
+
+/* Scientific Disclaimer Box */
+.rg-disclaimer {
+    background: rgba(37, 99, 235, 0.12);
+    border-left: 4px solid #00D4FF;
+    border-radius: 8px;
+    padding: 0.85rem 1rem;
+    font-size: 0.86rem;
+    color: #CBD5E1;
+    margin: 0.75rem 0 1rem 0;
+}
+
+/* Clean Button Overrides */
+.stButton > button {
+    border-radius: 10px;
+    font-weight: 600;
+    border: 1px solid rgba(0, 212, 255, 0.35);
+    transition: all 0.18s ease;
+}
+
+.stButton > button:hover {
+    border-color: #00D4FF;
+    box-shadow: 0 0 14px rgba(0, 212, 255, 0.25);
+}

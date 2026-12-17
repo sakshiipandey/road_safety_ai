@@ -1,0 +1,111 @@
+{
+  "version": "1.0.0",
+  "input_features": [
+    "road_category",
+    "surface_condition",
+    "lighting_status",
+    "signage_quality",
+    "weather_condition",
+    "traffic_density_level",
+    "road_width_m",
+    "curvature_index",
+    "intersection_density",
+    "gradient_pct",
+    "rainfall_mm_hr",
+    "temperature_c",
+    "humidity_pct",
+    "wind_speed_kmh",
+    "visibility_m",
+    "posted_speed_kmh",
+    "nearby_hazards_count",
+    "historical_incident_count"
+  ],
+  "transformed_features": [
+    "road_width_m",
+    "curvature_index",
+    "intersection_density",
+    "gradient_pct",
+    "rainfall_mm_hr",
+    "temperature_c",
+    "humidity_pct",
+    "wind_speed_kmh",
+    "visibility_m",
+    "posted_speed_kmh",
+    "nearby_hazards_count",
+    "historical_incident_count",
+    "curvature_speed_interaction",
+    "wet_surface_hazard_index",
+    "low_visibility_flag",
+    "unlit_curve_interaction",
+    "road_category_Major District Road",
+    "road_category_National Highway",
+    "road_category_State Highway",
+    "road_category_Village Road",
+    "surface_condition_Damaged",
+    "surface_condition_Fair",
+    "surface_condition_Good",
+    "surface_condition_Poor",
+    "lighting_status_Adequate",
+    "lighting_status_None",
+    "lighting_status_Partial",
+    "signage_quality_Fair",
+    "signage_quality_Good",
+    "signage_quality_Inadequate",
+    "signage_quality_Missing",
+    "weather_condition_Clear",
+    "weather_condition_Cloudy",
+    "weather_condition_Fog",
+    "weather_condition_Heavy Rain",
+    "weather_condition_Light Rain",
+    "traffic_density_level_High",
+    "traffic_density_level_Low",
+    "traffic_density_level_Moderate"
+  ],
+  "classes": [
+    "Low",
+    "Medium",
+    "High"
+  ],
+  "label_mapping": {
+    "Low": 0,
+    "Medium": 1,
+    "High": 2
+  },
+  "categorical_domains": {
+    "road_category": [
+      "National Highway",
+      "State Highway",
+      "Major District Road",
+      "Village Road"
+    ],
+    "surface_condition": [
+      "Good",
+      "Fair",
+      "Poor",
+      "Damaged"
+    ],
+    "lighting_status": [
+      "Adequate",
+      "Partial",
+      "None"
+    ],
+    "signage_quality": [
+      "Good",
+      "Fair",
+      "Inadequate",
+      "Missing"
+    ],
+    "weather_condition": [
+      "Clear",
+      "Cloudy",
+      "Light Rain",
+      "Heavy Rain",
+      "Fog"
+    ],
+    "traffic_density_level": [
+      "Low",
+      "Moderate",
+      "High"
+    ]
+  }
+}

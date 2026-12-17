@@ -1,0 +1,108 @@
+{
+  "model_version": "rg-ml-v1.0-logisticregression",
+  "selected_model": "LogisticRegression",
+  "trained_at_utc": "2026-12-17T07:52:12.447725+00:00",
+  "dataset_rows_total": 1500,
+  "dataset_rows_valid": 1500,
+  "duplicates_removed": 0,
+  "train_size": 1200,
+  "test_size": 300,
+  "class_distribution": {
+    "Low": 267,
+    "Medium": 787,
+    "High": 446
+  },
+  "is_synthetic_development_data": true,
+  "scientific_disclaimer": "Trained on clearly labelled synthetic development data to validate ML pipeline engineering. Do NOT interpret metrics as real-world crash prediction probabilities.",
+  "validation_report": {
+    "total_rows": 1500,
+    "valid_rows": 1500,
+    "duplicate_rows_removed": 0,
+    "invalid_coordinate_rows": 0,
+    "missing_summary": {
+      "road_category": {
+        "missing_count": 0,
+        "missing_pct": 0.0
+      },
+      "surface_condition": {
+        "missing_count": 0,
+        "missing_pct": 0.0
+      },
+      "road_width_m": {
+        "missing_count": 166,
+        "missing_pct": 11.07
+      },
+      "curvature_index": {
+        "missing_count": 0,
+        "missing_pct": 0.0
+      },
+      "intersection_density": {
+        "missing_count": 0,
+        "missing_pct": 0.0
+      },
+      "gradient_pct": {
+        "missing_count": 187,
+        "missing_pct": 12.47
+      },
+      "lighting_status": {
+        "missing_count": 0,
+        "missing_pct": 0.0
+      },
+      "signage_quality": {
+        "missing_count": 0,
+        "missing_pct": 0.0
+      },
+      "rainfall_mm_hr": {
+        "missing_count": 0,
+        "missing_pct": 0.0
+      },
+      "temperature_c": {
+        "missing_count": 0,
+        "missing_pct": 0.0
+      },
+      "humidity_pct": {
+        "missing_count": 0,
+        "missing_pct": 0.0
+      },
+      "wind_speed_kmh": {
+        "missing_count": 0,
+        "missing_pct": 0.0
+      },
+      "visibility_m": {
+        "missing_count": 129,
+        "missing_pct": 8.6
+      },
+      "weather_condition": {
+        "missing_count": 0,
+        "missing_pct": 0.0
+      },
+      "posted_speed_kmh": {
+        "missing_count": 0,
+        "missing_pct": 0.0
+      },
+      "traffic_density_level": {
+        "missing_count": 0,
+        "missing_pct": 0.0
+      },
+      "nearby_hazards_count": {
+        "missing_count": 0,
+        "missing_pct": 0.0
+      },
+      "historical_incident_count": {
+        "missing_count": 0,
+        "missing_pct": 0.0
+      },
+      "risk_tier": {
+        "missing_count": 0,
+        "missing_pct": 0.0
+      },
+      "is_synthetic_development_data": {
+        "missing_count": 0,
+        "missing_pct": 0.0
+      }
+    },
+    "schema_errors": [],
+    "is_valid": true,
+    "provenance": "synthetic_dev_road_segments"
+  }
+}

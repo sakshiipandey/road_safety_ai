@@ -1,0 +1,119 @@
+"""
+ROADGUARD AI (Version 1.0)
+Centralized application configuration and environment management.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import List
+
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parent
+load_dotenv(BASE_DIR / ".env")
+
+
+class Settings:
+    """Application settings loaded from environment variables with safe defaults."""
+
+    APP_NAME: str = "ROADGUARD AI"
+    APP_FULL_NAME: str = (
+        "Intelligent Road Infrastructure Risk Prediction and Preventive Safety Intelligence System"
+    )
+    APP_VERSION: str = "1.0.0"
+    TAGLINE: str = "Predict. Explain. Prioritize. Prevent."
+    COMPETITION: str = "Road Safety Hackathon 2027"
+    THEME: str = "Safer Speeds on Rural Roads and Highways"
+
+    ENVIRONMENT: str = os.getenv("ROADGUARD_ENV", "development")
+    DEBUG: bool = os.getenv("ROADGUARD_DEBUG", "false").lower() == "true"
+
+    # Security & Auth
+    SECRET_KEY: str = os.getenv(
+        "ROADGUARD_SECRET_KEY",
+        "dev-only-change-me-in-production-roadguard-ai-v1",
+    )
+    TOKEN_ALGORITHM: str = os.getenv("ROADGUARD_TOKEN_ALGORITHM", "HS256")
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = int(
+        os.getenv("ROADGUARD_ACCESS_TOKEN_EXPIRE_MINUTES", "480")
+    )
+
+    # Database
+    DATA_DIR: Path = BASE_DIR / "data"
+    RAW_DATA_DIR: Path = DATA_DIR / "raw"
+    PROCESSED_DATA_DIR: Path = DATA_DIR / "processed"
+    SAMPLE_DATA_DIR: Path = DATA_DIR / "sample"
+    METADATA_DIR: Path = DATA_DIR / "metadata"
+    OSM_CACHE_DIR: Path = RAW_DATA_DIR / "osm_cache"
+    WEATHER_CACHE_DIR: Path = RAW_DATA_DIR / "weather_cache"
+    UPLOAD_DIR: Path = DATA_DIR / "uploads"
+    LOG_DIR: Path = BASE_DIR / "logs"
+
+    DATABASE_URL: str = os.getenv(
+        "ROADGUARD_DATABASE_URL",
+        f"sqlite:///{(DATA_DIR / 'roadguard.db').as_posix()}",
+    )
+
+    # Backend API
+    API_HOST: str = os.getenv("ROADGUARD_API_HOST", "127.0.0.1")
+    API_PORT: int = int(os.getenv("ROADGUARD_API_PORT", "8000"))
+    API_BASE_URL: str = os.getenv("ROADGUARD_API_BASE_URL", "http://127.0.0.1:8000")
+    CORS_ORIGINS: List[str] = [
+        origin.strip()
+        for origin in os.getenv(
+            "ROADGUARD_CORS_ORIGINS",
+            "http://localhost:8501,http://127.0.0.1:8501",
+        ).split(",")
+        if origin.strip()
+    ]
+
+    # External APIs (Free / Open Data, no key required by default)
+    OVERPASS_URL: str = os.getenv(
+        "ROADGUARD_OVERPASS_URL", "https://overpass-api.de/api/interpreter"
+    )
+    OPEN_METEO_URL: str = os.getenv(
+        "ROADGUARD_OPEN_METEO_URL", "https://api.open-meteo.com/v1/forecast"
+    )
+    OPEN_METEO_ARCHIVE_URL: str = os.getenv(
+        "ROADGUARD_OPEN_METEO_ARCHIVE_URL",
+        "https://archive-api.open-meteo.com/v1/archive",
+    )
+    REQUEST_TIMEOUT_SECONDS: int = int(
+        os.getenv("ROADGUARD_REQUEST_TIMEOUT_SECONDS", "15")
+    )
+
+    # Uploads & Rate Limiting
+    MAX_IMAGE_SIZE_BYTES: int = int(
+        os.getenv("ROADGUARD_MAX_IMAGE_SIZE_BYTES", str(10 * 1024 * 1024))
+    )
+    ALLOWED_IMAGE_EXTENSIONS: tuple[str, ...] = (".jpg", ".jpeg", ".png", ".webp")
+    RATE_LIMIT_REQUESTS_PER_MINUTE: int = int(
+        os.getenv("ROADGUARD_RATE_LIMIT_RPM", "120")
+    )
+
+    # ML Artifacts
+    ML_MODELS_DIR: Path = BASE_DIR / "ml" / "models"
+    MODEL_MONITOR_LOG: Path = LOG_DIR / "prediction_monitoring.jsonl"
+
+    @classmethod
+    def ensure_directories(cls) -> None:
+        """Create required runtime directories if they do not exist."""
+        for directory in (
+            cls.DATA_DIR,
+            cls.RAW_DATA_DIR,
+            cls.PROCESSED_DATA_DIR,
+            cls.SAMPLE_DATA_DIR,
+            cls.METADATA_DIR,
+            cls.OSM_CACHE_DIR,
+            cls.WEATHER_CACHE_DIR,
+            cls.UPLOAD_DIR,
+            cls.LOG_DIR,
+            cls.ML_MODELS_DIR,
+        ):
+            directory.mkdir(parents=True, exist_ok=True)
+
+
+settings = Settings()
+settings.ensure_directories()
